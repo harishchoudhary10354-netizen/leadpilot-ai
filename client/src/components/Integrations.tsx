@@ -21,6 +21,7 @@ export function Integrations() {
       const body = provider === 'google_ads' ? { provider }
         : provider === 'meta_leads' ? { provider, page_id: f.id.trim(), access_token: f.token.trim() }
         : { provider, phone_number_id: f.id.trim(), access_token: f.token.trim() };
+      if (provider !== 'google_ads' && f.token.trim().length < 50) throw new Error('That token looks too short. Paste the full access token from Meta (it usually starts with EAA and is over 100 characters).');
       const r = await api<{ integration: Integ; webhookKey?: string }>('/integrations', { method: 'POST', body });
       if (r.webhookKey) setGoogle({ url: `${API_URL}/api/webhooks/google/${r.integration.id}`, key: r.webhookKey });
       setF({ id: '', token: '' }); setOpen(''); await reload();
@@ -70,8 +71,8 @@ export function Integrations() {
 
       {open && (
         <div className="mt-4 grid gap-3 rounded-lg bg-slate-50 p-4 sm:grid-cols-2">
-          <Field label={open === 'meta_leads' ? 'Facebook Page ID' : 'WhatsApp phone number ID'}><Input inputMode="numeric" value={f.id} onChange={(e) => setF({ ...f, id: e.target.value })} /></Field>
-          <Field label={open === 'meta_leads' ? 'Page access token' : 'WhatsApp access token'} hint="Encrypted on our server; never shown again."><Input type="password" autoComplete="off" value={f.token} onChange={(e) => setF({ ...f, token: e.target.value })} /></Field>
+          <Field label={open === 'meta_leads' ? 'Facebook Page ID' : 'WhatsApp phone number ID'}><Input inputMode="numeric" autoComplete="off" name="integration-id" value={f.id} onChange={(e) => setF({ ...f, id: e.target.value })} /></Field>
+          <Field label={open === 'meta_leads' ? 'Page access token' : 'WhatsApp access token'} hint="Encrypted on our server; never shown again."><Input type="password" autoComplete="new-password" name="integration-token" placeholder="Paste token (starts with EAA…)" value={f.token} onChange={(e) => setF({ ...f, token: e.target.value })} /></Field>
           <div className="sm:col-span-2"><Button loading={busy} disabled={!f.id || !f.token} onClick={() => add(open)}>Connect</Button></div>
         </div>
       )}

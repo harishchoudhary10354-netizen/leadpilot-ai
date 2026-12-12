@@ -226,7 +226,7 @@ export function createApp(deps: Deps) {
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     if (err instanceof HttpError) return res.status(err.status).json({ error: { code: err.code, message: err.message } });
     if (err instanceof ZodError)
-      return res.status(400).json({ error: { code: 'invalid_request', message: 'Invalid request.', fields: err.issues.map((i) => ({ path: i.path.join('.'), message: i.message })) } });
+      return res.status(400).json({ error: { code: 'invalid_request', message: `Please check: ${[...new Set(err.issues.map((i) => String(i.path[0] ?? 'request').replace(/_/g, ' ')))].join(', ')}.`, fields: err.issues.map((i) => ({ path: i.path.join('.'), message: i.message })) } });
     if (err instanceof AiError) {
       const status = err.code === 'rate_limited' ? 429 : err.code === 'invalid_output' ? 502 : 503;
       return res.status(status).json({ error: { code: `ai_${err.code}`, message: err.message } });
