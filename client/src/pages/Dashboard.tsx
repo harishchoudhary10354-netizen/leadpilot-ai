@@ -14,7 +14,7 @@ export const ACTION_LABEL: Record<string, string> = {
   status_changed: 'Status changed', score_adjusted: 'Score adjusted manually', message_generated: 'Reply drafted',
   message_approved: 'Reply approved', follow_ups_generated: 'Follow-up plan created', settings_updated: 'Settings updated',
   lead_received: 'New lead received', whatsapp_received: 'WhatsApp message received', whatsapp_sent: 'Reply sent on WhatsApp',
-  integration_added: 'Lead source connected', integration_removed: 'Lead source disconnected',
+  integration_added: 'Lead source connected', auto_process_failed: 'Automatic scoring failed (click Analyse to retry)', auto_analysis_skipped: 'Not scored automatically: monthly limit reached', integration_removed: 'Lead source disconnected',
 };
 
 export default function Dashboard() {

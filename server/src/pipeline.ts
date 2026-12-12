@@ -46,7 +46,19 @@ export async function autoProcess(repo: Repo, llm: LlmClient, lead: Lead): Promi
   try {
     if (lead.enquiry.trim().length >= 10) {
       const q = await quota(repo, 'analysis');
-      if (q.ok) await saveAnalysis(repo, lead, await analyzeLead(llm, q.agency, lead));
+      if (q.ok) {
+        const a = await analyzeLead(llm, q.agency, lead);
+        const saved = await saveAnalysis(repo, lead, a);
+        // Fill blanks from what the AI read in the form answers (never overwrite stated values).
+        const fill: Partial<Lead> = {};
+        if (!lead.service && a.extracted.service) fill.service = a.extracted.service;
+        if (!lead.budget && a.extracted.budget) fill.budget = a.extracted.budget;
+        if (!lead.timeline && a.extracted.timeline) fill.timeline = a.extracted.timeline;
+        if (!lead.company && a.extracted.company) fill.company = a.extracted.company;
+        if (Object.keys(fill).length) lead = (await repo.updateLead(lead.id, fill)) ?? saved.lead ?? lead;
+      } else {
+        await repo.logActivity('auto_analysis_skipped', lead.id, { reason: 'quota' });
+      }
     }
     const r = await quota(repo, 'reply');
     if (r.ok) {
@@ -57,6 +69,9 @@ export async function autoProcess(repo: Repo, llm: LlmClient, lead: Lead): Promi
       await repo.logActivity('message_generated', lead.id, { kind: opts.kind, auto: true });
     }
   } catch (e) {
-    console.warn('auto-process failed:', (e as Error).name, (e as { code?: string }).code ?? '');
+    const code = String((e as { code?: string }).code ?? (e as Error).name).slice(0, 40);
+    console.warn('auto-process failed:', code, (e as Error).message?.slice(0, 120));
+    // Visible in the lead's history so the user can see why it wasn't scored.
+    await repo.logActivity('auto_process_failed', lead.id, { code }).catch(() => {});
   }
 }
