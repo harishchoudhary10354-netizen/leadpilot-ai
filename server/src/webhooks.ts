@@ -72,7 +72,9 @@ export function mountWebhooks(app: Express, deps: IntegrationDeps | undefined, l
   app.post('/api/webhooks/meta', limiter, express.raw({ type: '*/*', limit: '256kb' }), async (req: Request, res: Response) => {
     if (!deps?.metaAppSecret) return res.sendStatus(503);
     const raw = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
-    if (!verifyMetaSignature(raw, req.header('x-hub-signature-256'), deps.metaAppSecret)) return res.sendStatus(401);
+    // Several Meta apps (e.g. one for lead ads, one for WhatsApp) can share this endpoint: comma-separated secrets.
+    const secrets = deps.metaAppSecret.split(',').map((x) => x.trim()).filter(Boolean);
+    if (!secrets.some((sec) => verifyMetaSignature(raw, req.header('x-hub-signature-256'), sec))) return res.sendStatus(401);
     let body: { object?: string; entry?: { id?: string; changes?: { field?: string; value?: Record<string, unknown> }[] }[] };
     try { body = JSON.parse(raw.toString('utf8')); } catch { return res.sendStatus(400); }
     res.sendStatus(200); // acknowledge fast; Meta retries otherwise

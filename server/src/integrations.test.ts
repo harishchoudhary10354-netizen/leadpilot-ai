@@ -25,7 +25,7 @@ function app() {
   return createApp({
     corsOrigins: ['http://x'], aiRateLimit: 50, llm,
     async authenticate(t) { return t === 'tok-a' ? { userId: 'a', repo: memoryRepo(store, 'a') } : t === 'tok-b' ? { userId: 'b', repo: memoryRepo(store, 'b') } : null; },
-    integrations: { store: integ, cipher, meta, metaAppSecret: APP_SECRET, metaVerifyToken: VERIFY, repoForAgency: (id) => memoryRepo(store, '', id) },
+    integrations: { store: integ, cipher, meta, metaAppSecret: `other-app-secret-0000000000,${APP_SECRET}`, metaVerifyToken: VERIFY, repoForAgency: (id) => memoryRepo(store, '', id) },
   });
 }
 const A = { Authorization: 'Bearer tok-a' };
