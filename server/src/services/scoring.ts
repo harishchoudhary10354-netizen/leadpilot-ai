@@ -21,12 +21,18 @@ export function categorize(score: number): Category {
   return 'cold';
 }
 
+// Lenient on harmless model quirks (numbers as text, over-long text, extra items); strict on structure.
+const text = (n: number) => z.preprocess((v) => (v == null ? '' : typeof v === 'string' ? v : JSON.stringify(v)), z.string()).transform((v) => v.slice(0, n));
+const optText = (n: number) => z.preprocess((v) => (v == null || v === '' ? null : typeof v === 'string' ? v : JSON.stringify(v)), z.string().nullable())
+  .transform((v) => (v == null ? null : v.slice(0, n))).optional();
+const list = (n: number) => z.preprocess((v) => (v == null ? [] : Array.isArray(v) ? v : [v]), z.array(text(300))).transform((a) => a.filter(Boolean).slice(0, n));
+
 const CriterionResult = z.object({
-  points: z.number(),
-  reason: z.string().max(400),
+  points: z.coerce.number(),
+  reason: text(400),
 });
 
-/** Shape we require from the model. Anything else is rejected. */
+/** Shape we require from the model. Missing criteria or non-numeric points are rejected. */
 export const AiAnalysis = z.object({
   criteria: z.object({
     budget_fit: CriterionResult,
@@ -35,18 +41,15 @@ export const AiAnalysis = z.object({
     buying_intent: CriterionResult,
     completeness: CriterionResult,
   }),
-  known_facts: z.array(z.string().max(300)).max(15),
-  assumptions: z.array(z.string().max(300)).max(10),
-  missing_info: z.array(z.string().max(300)).max(10),
-  summary: z.string().max(800),
+  known_facts: list(15),
+  assumptions: list(10),
+  missing_info: list(10),
+  summary: text(800),
   extracted: z
-    .object({
-      service: z.string().max(160).nullable().optional(),
-      budget: z.string().max(100).nullable().optional(),
-      timeline: z.string().max(100).nullable().optional(),
-      company: z.string().max(160).nullable().optional(),
-    })
-    .optional(),
+    .object({ service: optText(160), budget: optText(100), timeline: optText(100), company: optText(160) })
+    .nullable()
+    .optional()
+    .transform((v) => v ?? undefined),
 });
 export type AiAnalysis = z.infer<typeof AiAnalysis>;
 

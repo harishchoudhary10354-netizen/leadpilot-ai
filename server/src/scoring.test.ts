@@ -40,3 +40,24 @@ describe('scoring', () => {
     expect(effectiveScore(null, null)).toBeNull();
   });
 });
+
+import { AiAnalysis as AiAnalysisSchema } from './services/scoring.js';
+describe('AiAnalysis tolerance', () => {
+  const c = (points: unknown) => ({ points, reason: 'r' });
+  it('accepts common model quirks but rejects missing structure', () => {
+    const ok = AiAnalysisSchema.safeParse({
+      criteria: { budget_fit: c('20'), service_fit: c(10), timeline: c(5), buying_intent: c(5), completeness: c(2) },
+      known_facts: 'one fact', assumptions: null, missing_info: Array(20).fill('x'), summary: 'x'.repeat(2000),
+      extracted: { service: 'SEO', budget: 1500, timeline: null, company: '' },
+    });
+    expect(ok.success).toBe(true);
+    if (ok.success) {
+      expect(ok.data.criteria.budget_fit.points).toBe(20);
+      expect(ok.data.known_facts).toEqual(['one fact']);
+      expect(ok.data.missing_info).toHaveLength(10);
+      expect(ok.data.extracted?.budget).toBe('1500');
+      expect(ok.data.extracted?.company).toBeNull();
+    }
+    expect(AiAnalysisSchema.safeParse({ criteria: { budget_fit: c('lots') }, summary: '' }).success).toBe(false);
+  });
+});
