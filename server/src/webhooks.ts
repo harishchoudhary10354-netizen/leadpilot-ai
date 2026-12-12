@@ -145,7 +145,7 @@ async function handleWhatsApp(deps: IntegrationDeps, llm: LlmClient, value: Reco
 const CreateIntegration = z.discriminatedUnion('provider', [
   z.object({ provider: z.literal('google_ads'), label: z.string().trim().max(120).default('Google Ads lead form') }),
   z.object({ provider: z.literal('meta_leads'), page_id: z.string().regex(/^\d{5,30}$/), access_token: z.string().trim().min(20).max(1000), label: z.string().trim().max(120).default('Facebook / Instagram lead ads') }),
-  z.object({ provider: z.literal('whatsapp'), phone_number_id: z.string().regex(/^\d{5,30}$/), access_token: z.string().trim().min(20).max(1000), label: z.string().trim().max(120).optional() }),
+  z.object({ provider: z.literal('whatsapp'), phone_number_id: z.string().regex(/^\d{5,30}$/), waba_id: z.string().regex(/^\d{5,30}$/).optional(), access_token: z.string().trim().min(20).max(1000), label: z.string().trim().max(120).optional() }),
 ]);
 
 export function mountIntegrationRoutes(app: Express, deps: IntegrationDeps | undefined) {
@@ -183,7 +183,7 @@ export function mountIntegrationRoutes(app: Express, deps: IntegrationDeps | und
       if (!d.metaAppSecret) throw new HttpError(503, 'meta_disabled', 'Meta is not configured on the server yet.');
       const info = await d.meta.getPhoneNumber(input.phone_number_id, input.access_token).catch(metaFail);
       // So Meta actually delivers this number's messages to our webhook. Best effort: never blocks connecting.
-      await d.meta.subscribeWaba?.(input.access_token)
+      await d.meta.subscribeWaba?.(input.access_token, input.waba_id)
         .then((n) => console.log(`whatsapp: subscribed app to ${n} business account(s)`))
         .catch((e) => console.warn('whatsapp: business account subscribe failed:', (e as Error).message?.slice(0, 160)));
       row = { provider: 'whatsapp', external_id: input.phone_number_id, label: input.label || `WhatsApp ${info.display_phone_number ?? ''}`.trim(), secret_hash: null, token_enc: d.cipher.encrypt(input.access_token) };

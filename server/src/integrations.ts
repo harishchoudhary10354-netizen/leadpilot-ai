@@ -119,7 +119,7 @@ export interface MetaApi {
   getPhoneNumber(phoneNumberId: string, token: string): Promise<{ display_phone_number?: string }>;
   sendWhatsAppText(phoneNumberId: string, token: string, to: string, body: string): Promise<void>;
   /** Best effort: subscribes this app to the WhatsApp Business Accounts the token can manage. Returns how many. */
-  subscribeWaba?(token: string): Promise<number>;
+  subscribeWaba?(token: string, wabaId?: string): Promise<number>;
 }
 
 export function createMetaApi(graphVersion: string, fetchImpl: typeof fetch = fetch): MetaApi {
@@ -144,7 +144,8 @@ export function createMetaApi(graphVersion: string, fetchImpl: typeof fetch = fe
       await call(`${encodeURIComponent(pageId)}/subscribed_apps?subscribed_fields=leadgen`, token, { method: 'POST' });
     },
     getPhoneNumber: (id, token) => call(`${encodeURIComponent(id)}?fields=display_phone_number`, token),
-    async subscribeWaba(token) {
+    async subscribeWaba(token, wabaId) {
+      if (wabaId) { await call(`${encodeURIComponent(wabaId)}/subscribed_apps`, token, { method: 'POST' }); return 1; }
       const dbg = await call<{ data?: { granular_scopes?: { scope: string; target_ids?: string[] }[] } }>(
         `debug_token?input_token=${encodeURIComponent(token)}`, token);
       const ids = new Set<string>();
