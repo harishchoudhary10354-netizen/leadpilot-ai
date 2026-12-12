@@ -12,6 +12,7 @@ import LeadForm from './pages/LeadForm';
 import LeadDetail from './pages/LeadDetail';
 import Analyze from './pages/Analyze';
 import Settings from './pages/Settings';
+import Privacy from './pages/Privacy';
 
 const NotFound = () => (
   <div className="grid min-h-[60vh] place-items-center text-center">
@@ -27,6 +28,7 @@ createRoot(document.getElementById('root')!).render(
           <Route element={<MarketingLayout />}>
             <Route index element={<Landing />} />
             <Route path="pricing" element={<Pricing />} />
+            <Route path="privacy" element={<Privacy />} />
           </Route>
           <Route path="login" element={<Login />} />
           <Route path="register" element={<Register />} />
