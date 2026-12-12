@@ -37,6 +37,7 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
 // ---------- shared types ----------
 export type Category = 'hot' | 'warm' | 'cold';
 export type Status = 'new' | 'contacted' | 'qualified' | 'proposal' | 'won' | 'lost';
+export const SOURCE_LABEL: Record<string, string> = { manual: 'Manual', ai_enquiry: 'Pasted enquiry', google_ads: 'Google Ads', meta_leads: 'Facebook/Instagram', whatsapp: 'WhatsApp' };
 export const STATUSES: Status[] = ['new', 'contacted', 'qualified', 'proposal', 'won', 'lost'];
 
 export interface Lead {
@@ -44,6 +45,7 @@ export interface Lead {
   service: string | null; budget: string | null; timeline: string | null; enquiry: string; status: Status;
   ai_score: number | null; manual_score: number | null; score_category: Category | null;
   next_follow_up_at: string | null; created_at: string; updated_at: string;
+  source: 'manual' | 'ai_enquiry' | 'google_ads' | 'meta_leads' | 'whatsapp'; phone: string | null;
 }
 export interface Agency {
   id: string; name: string; services: string[]; min_budget: number | null; ideal_budget: number | null;

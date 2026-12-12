@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
-import { api, STATUSES, type Activity, type Analysis, type Lead, type Message, type Sequence } from '../lib/api';
+import { api, SOURCE_LABEL, STATUSES, type Activity, type Analysis, type Lead, type Message, type Sequence } from '../lib/api';
 import { useApi } from '../lib/useApi';
 import { AnalysisView } from '../components/AnalysisView';
 import { Alert, Button, Card, Field, fmtDate, fmtDateTime, Input, PageHeader, ScoreBadge, Select } from '../components/ui';
@@ -13,7 +13,7 @@ const KINDS = [
   ['meeting_request', 'Meeting request'], ['clarification', 'Clarification questions'], ['re_engagement', 'Re-engagement email'],
 ] as const;
 
-function CopyBox({ m, onApprove }: { m: Message; onApprove: () => void }) {
+function CopyBox({ m, onApprove, onWhatsApp }: { m: Message; onApprove: () => void; onWhatsApp?: () => void }) {
   const [body, setBody] = useState(m.body);
   const [copied, setCopied] = useState(false);
   const copy = async () => { await navigator.clipboard.writeText(`Subject: ${m.subject}\n\n${body}`); setCopied(true); setTimeout(() => setCopied(false), 1500); };
@@ -27,6 +27,7 @@ function CopyBox({ m, onApprove }: { m: Message; onApprove: () => void }) {
       <p className="mb-2 text-sm font-medium text-slate-900">Subject: {m.subject}</p>
       <textarea className="w-full rounded-md border border-slate-200 p-2 text-sm" rows={7} value={body} onChange={(e) => setBody(e.target.value)} aria-label="Draft body" />
       <div className="mt-2 flex gap-2">
+        {m.approved_at && onWhatsApp && <Button onClick={() => confirm('Send this reply on WhatsApp now?') && onWhatsApp()}>Send on WhatsApp</Button>}
         {m.approved_at ? <Button variant="secondary" onClick={copy}>{copied ? 'Copied' : 'Copy'}</Button>
           : <Button onClick={onApprove}>I've reviewed this, approve</Button>}
       </div>
@@ -90,9 +91,10 @@ export default function LeadDetail() {
               <Select value={length} onChange={(e) => setLength(e.target.value)} aria-label="Length"><option value="short">Short</option><option value="detailed">Detailed</option></Select>
             </div>
             <Button className="mt-3" loading={busy === 'msg'} onClick={act('msg', () => api(`/leads/${lead.id}/messages`, { method: 'POST', body: { kind, tone, length } }))}>Generate draft</Button>
-            <p className="mt-2 text-xs text-slate-500">AI drafts can be wrong. Review and edit before approving. LeadPilot never sends email for you.</p>
+            <p className="mt-2 text-xs text-slate-500">AI drafts can be wrong. Review and edit before approving. Nothing is sent unless you click send. Edits in the box are for copying; WhatsApp sends the approved draft as generated.</p>
             <div className="mt-4 space-y-3">
-              {d.messages.map((m) => <CopyBox key={m.id} m={m} onApprove={act('ap', () => api(`/messages/${m.id}/approve`, { method: 'POST' }))} />)}
+              {d.messages.map((m) => <CopyBox key={m.id} m={m} onApprove={act('ap', () => api(`/messages/${m.id}/approve`, { method: 'POST' }))}
+                onWhatsApp={lead.source === 'whatsapp' ? act('wa', () => api(`/leads/${lead.id}/whatsapp`, { method: 'POST', body: { message_id: m.id } })) : undefined} />)}
             </div>
           </Card>
 
@@ -145,7 +147,7 @@ export default function LeadDetail() {
           <Card>
             <h2 className="mb-3 font-semibold text-navy-900">Details</h2>
             <dl className="space-y-2 text-sm">
-              {([['Service', lead.service], ['Budget', lead.budget], ['Timeline', lead.timeline], ['Website', lead.website], ['Next follow-up', lead.next_follow_up_at && fmtDate(lead.next_follow_up_at)]] as const).map(([k, v]) => (
+              {([['Source', SOURCE_LABEL[lead.source] ?? lead.source], ['Phone', lead.phone], ['Service', lead.service], ['Budget', lead.budget], ['Timeline', lead.timeline], ['Website', lead.website], ['Next follow-up', lead.next_follow_up_at && fmtDate(lead.next_follow_up_at)]] as const).map(([k, v]) => (
                 <div key={k} className="flex justify-between gap-4"><dt className="text-slate-500">{k}</dt><dd className="text-right text-slate-800">{v || '—'}</dd></div>
               ))}
             </dl>

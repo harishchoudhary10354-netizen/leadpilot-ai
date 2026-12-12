@@ -3,11 +3,13 @@ import helmet from 'helmet';
 import cors from 'cors';
 import { rateLimit } from 'express-rate-limit';
 import { z, ZodError } from 'zod';
-import { PLAN_LIMITS, type UsageKind } from './config.js';
+import { PLAN_LIMITS } from './config.js';
 import type { Lead, Repo } from './repo/types.js';
 import { NotFoundError } from './repo/supabase.js';
 import { AiError, type LlmClient } from './services/groq.js';
-import { analyzeLead, generateFollowUps, generateMessage, type AnalysisResult } from './services/ai.js';
+import { analyzeLead, generateFollowUps, generateMessage } from './services/ai.js';
+import { assertQuota, HttpError, saveAnalysis } from './pipeline.js';
+import { mountIntegrationRoutes, mountWebhooks, type IntegrationDeps } from './webhooks.js';
 import { categorize, effectiveScore } from './services/scoring.js';
 import { AgencyPatch, AnalyzeEnquiry, GenerateMessage, LeadInput, LeadPatch, LeadQuery, TONES, Uuid } from './schemas.js';
 
@@ -17,13 +19,12 @@ export interface Deps {
   llm: LlmClient;
   corsOrigins: string[];
   aiRateLimit: number;
+  /** Optional: lead-source integrations (needs Supabase secret key + encryption key). */
+  integrations?: IntegrationDeps;
 }
 
 type AuthedReq = Request & { userId: string; repo: Repo };
 
-class HttpError extends Error {
-  constructor(public status: number, public code: string, message: string) { super(message); }
-}
 
 export function createApp(deps: Deps) {
   const app = express();
@@ -31,6 +32,7 @@ export function createApp(deps: Deps) {
   app.set('trust proxy', 1);
   app.use(helmet());
   app.use(cors({ origin: deps.corsOrigins, methods: ['GET', 'POST', 'PATCH', 'DELETE'], allowedHeaders: ['Authorization', 'Content-Type'] }));
+  mountWebhooks(app, deps.integrations, deps.llm); // public, signature/key-verified, raw body
   app.use(express.json({ limit: '32kb' }));
   app.use('/api', rateLimit({ windowMs: 15 * 60_000, limit: 600, standardHeaders: 'draft-8', legacyHeaders: false }));
 
@@ -67,29 +69,6 @@ export function createApp(deps: Deps) {
     if (!l) throw new HttpError(404, 'not_found', 'Lead not found.');
     return l;
   };
-  async function assertQuota(repo: Repo, kind: UsageKind) {
-    const [agency, usage] = await Promise.all([repo.getAgency(), repo.usageThisMonth()]);
-    const limit = PLAN_LIMITS[agency.plan][kind];
-    if (usage[kind] >= limit) {
-      throw new HttpError(402, 'quota_exceeded', limit === 0
-        ? 'This feature is not included in your current plan.'
-        : `Monthly limit reached (${limit}). Upgrade or wait until next month.`);
-    }
-    return agency;
-  }
-  async function saveAnalysis(repo: Repo, lead: Lead, a: AnalysisResult) {
-    const row = await repo.insert('lead_analyses', {
-      lead_id: lead.id, score: a.score, category: a.category, breakdown: a.breakdown,
-      known_facts: a.known_facts, assumptions: a.assumptions, missing_info: a.missing_info,
-      summary: a.summary, model: a.model,
-    });
-    const eff = effectiveScore(a.score, lead.manual_score)!;
-    const updated = await repo.updateLead(lead.id, { ai_score: a.score, score_category: categorize(eff) });
-    await repo.recordUsage('analysis');
-    await repo.logActivity('lead_analyzed', lead.id, { score: a.score, category: a.category });
-    return { analysis: row, lead: updated };
-  }
-
   // ---------- account ----------
   app.get('/api/me', async (req, res) => {
     const { repo, userId } = r(req);
@@ -164,7 +143,7 @@ export function createApp(deps: Deps) {
     const a = await analyzeLead(deps.llm, agency, draft);
     const x = a.extracted;
     const lead = await repo.createLead({
-      name: draft.name, email: input.email || null, enquiry: input.enquiry,
+      name: draft.name, email: input.email || null, enquiry: input.enquiry, source: 'ai_enquiry',
       company: input.company || x.company || null, service: x.service ?? null,
       budget: x.budget ?? null, timeline: x.timeline ?? null,
     });
@@ -220,6 +199,8 @@ export function createApp(deps: Deps) {
     if (status !== 'pending' && row.lead_id) await r(req).repo.updateLead(row.lead_id as string, { next_follow_up_at: null });
     res.json({ sequence: row });
   });
+
+  mountIntegrationRoutes(app, deps.integrations);
 
   // ---------- dashboard ----------
   app.get('/api/dashboard', async (req, res) => {

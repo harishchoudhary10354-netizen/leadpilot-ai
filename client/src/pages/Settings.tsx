@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api, type Me } from '../lib/api';
 import { useApi } from '../lib/useApi';
 import { Alert, Button, Card, Field, Input, PageHeader, Select, Textarea } from '../components/ui';
+import { Integrations } from '../components/Integrations';
 
 export default function Settings() {
   const { data: me, error, setData } = useApi<Me>('/me');
@@ -61,6 +62,7 @@ export default function Settings() {
             <p className="mt-4 text-xs text-slate-500">Usage resets on the 1st of each month (UTC). Online upgrades are not available yet; contact us to join the paid pilot.</p>
           </Card>
         )}
+        <Integrations />
       </div>
     </>
   );

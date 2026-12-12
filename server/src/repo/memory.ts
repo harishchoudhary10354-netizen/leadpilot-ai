@@ -15,8 +15,8 @@ export function createMemoryStore() {
 }
 type Store = ReturnType<typeof createMemoryStore>;
 
-export function memoryRepo(s: Store, userId: string): Repo {
-  let a = s.agencies.find((x) => x.owner_id === userId);
+export function memoryRepo(s: Store, userId: string, agencyId?: string): Repo {
+  let a = s.agencies.find((x) => (agencyId ? x.id === agencyId : x.owner_id === userId));
   if (!a) {
     a = { id: randomUUID(), owner_id: userId, name: 'Test Agency', services: ['SEO', 'PPC'], min_budget: 1000, ideal_budget: 5000, currency: 'USD', business_context: '', default_tone: 'professional', plan: 'starter' };
     s.agencies.push(a);
@@ -36,8 +36,9 @@ export function memoryRepo(s: Store, userId: string): Repo {
         .sort((x, y) => y.created_at.localeCompare(x.created_at));
     },
     async getLead(id) { return s.leads.find((l) => l.id === id && mine(l)) ?? null; },
+    async findLeadByRef(source, ref) { return s.leads.find((l) => mine(l) && l.source === source && l.external_ref === ref) ?? null; },
     async createLead(d) {
-      const l: Lead = { id: randomUUID(), agency_id: agency.id, company: null, email: null, website: null, service: null, budget: null, timeline: null, enquiry: '', status: 'new', ai_score: null, manual_score: null, score_category: null, next_follow_up_at: null, created_at: now(), updated_at: now(), ...d } as Lead;
+      const l: Lead = { id: randomUUID(), agency_id: agency.id, company: null, email: null, website: null, service: null, budget: null, timeline: null, enquiry: '', status: 'new', ai_score: null, manual_score: null, score_category: null, next_follow_up_at: null, source: 'manual', external_ref: null, phone: null, created_at: now(), updated_at: now(), ...d } as Lead;
       s.leads.push(l); return l;
     },
     async updateLead(id, d) {

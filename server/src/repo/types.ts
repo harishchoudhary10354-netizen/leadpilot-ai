@@ -29,6 +29,9 @@ export interface Lead {
   manual_score: number | null;
   score_category: 'hot' | 'warm' | 'cold' | null;
   next_follow_up_at: string | null;
+  source: 'manual' | 'ai_enquiry' | 'google_ads' | 'meta_leads' | 'whatsapp';
+  external_ref: string | null;
+  phone: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -48,6 +51,7 @@ export interface Repo {
   updateAgency(patch: Partial<Agency>): Promise<Agency>;
   listLeads(f: LeadFilters): Promise<Lead[]>;
   getLead(id: string): Promise<Lead | null>;
+  findLeadByRef(source: Lead['source'], ref: string): Promise<Lead | null>;
   createLead(data: LeadWrite & { name: string }): Promise<Lead>;
   updateLead(id: string, data: LeadWrite): Promise<Lead | null>;
   deleteLead(id: string): Promise<boolean>;

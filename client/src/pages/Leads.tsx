@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
-import { STATUSES, type Lead } from '../lib/api';
+import { SOURCE_LABEL, STATUSES, type Lead } from '../lib/api';
 import { useApi } from '../lib/useApi';
 import { Alert, Button, Card, fmtDate, Input, PageHeader, ScoreBadge, Select, StatusPill } from '../components/ui';
 

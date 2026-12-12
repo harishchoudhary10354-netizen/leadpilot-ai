@@ -13,6 +13,8 @@ export const ACTION_LABEL: Record<string, string> = {
   lead_created: 'Lead added', lead_updated: 'Lead edited', lead_deleted: 'Lead deleted', lead_analyzed: 'AI analysis run',
   status_changed: 'Status changed', score_adjusted: 'Score adjusted manually', message_generated: 'Reply drafted',
   message_approved: 'Reply approved', follow_ups_generated: 'Follow-up plan created', settings_updated: 'Settings updated',
+  lead_received: 'New lead received', whatsapp_received: 'WhatsApp message received', whatsapp_sent: 'Reply sent on WhatsApp',
+  integration_added: 'Lead source connected', integration_removed: 'Lead source disconnected',
 };
 
 export default function Dashboard() {

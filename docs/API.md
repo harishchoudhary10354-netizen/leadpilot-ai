@@ -25,3 +25,15 @@ AI routes: per-user rate limit (`AI_RATE_LIMIT_PER_15MIN`), monthly plan quota (
 
 ## Scoring
 The model returns points + one-line reason per criterion. The server clamps each (budget 25, service 25, timeline 20, intent 20, completeness 10), sums them and classifies: Hot ≥70, Warm 40–69, Cold ≤39. A manual score overrides the category and is logged.
+
+## Integrations
+| Method | Path | Notes |
+|---|---|---|
+| GET | /integrations | list (no secrets) |
+| POST | /integrations | `{provider:'google_ads'}` returns the webhook key once; `{provider:'meta_leads', page_id, access_token}` subscribes the page; `{provider:'whatsapp', phone_number_id, access_token}` |
+| DELETE | /integrations/:id | |
+| POST | /leads/:id/whatsapp | `{message_id}`; draft must be approved; WhatsApp leads only |
+| POST | /webhooks/google/:id | public; `google_key` checked against stored SHA-256 |
+| GET/POST | /webhooks/meta | public; verify token on GET, `X-Hub-Signature-256` HMAC on POST; handles `leadgen` and WhatsApp `messages` |
+
+Incoming leads are de-duplicated by (agency, source, external_ref), scored and given an unapproved draft reply if the plan allows.

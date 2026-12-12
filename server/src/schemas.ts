@@ -17,6 +17,7 @@ const LeadFields = z.object({
   company: opt(160),
   email: z.union([z.email().max(254), z.literal(''), z.null()]).transform((v) => v || null),
   website: opt(300),
+  phone: opt(40),
   service: opt(160),
   budget: opt(100),
   timeline: opt(100),

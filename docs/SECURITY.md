@@ -4,7 +4,10 @@ Done in code
 - [x] RLS on every table; access via `is_agency_member()`; child rows must reference a lead in the same agency
 - [x] Users cannot change `agencies.plan` (column-level grants)
 - [x] AI usage metered in `ai_usage` (no user insert/delete), so deleting leads cannot reset quotas
-- [x] Backend uses anon key + user JWT only; no service-role key anywhere
+- [x] User-facing API uses publishable key + user JWT, so RLS applies
+- [x] Supabase secret key (optional, server-only) is used only for webhook ingestion and the `integrations` table; that repo filters every query by agency_id
+- [x] Webhooks: Meta HMAC-SHA256 signature (timing-safe), Google per-form key (stored as SHA-256), retries de-duplicated; Meta/WhatsApp tokens AES-256-GCM encrypted at rest and never returned to the browser
+- [x] Nothing is sent to customers automatically; WhatsApp sending requires an approved draft and a click
 - [x] Groq key server-side only; client env contains only public values
 - [x] Zod validation on all inputs; UUID-checked path params; 32 KB body limit; DB check constraints
 - [x] No raw SQL from user input (PostgREST query builder); search text stripped of filter metacharacters
