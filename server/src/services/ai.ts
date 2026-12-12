@@ -47,7 +47,7 @@ export async function analyzeLead(llm: LlmClient, agency: Agency, lead: Lead): P
     system: ANALYSIS_SYSTEM,
     user: `${agencyContext(agency)}\n\n${leadContext(lead)}`,
     schema: AiAnalysis,
-    maxTokens: 900,
+    maxTokens: 1500,
   });
   return {
     ...scoreAnalysis(ai),

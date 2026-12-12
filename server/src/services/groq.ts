@@ -45,7 +45,15 @@ export function createGroqClient(o: GroqOpts): LlmClient {
         }),
       });
       if (res.status === 429) throw new AiError('rate_limited', 'AI provider rate limit reached. Try again shortly.');
-      if (!res.ok) throw new AiError('unavailable', `AI provider error (${res.status}).`);
+      if (!res.ok) {
+        // Log only Groq's error code/type, never the body (it can echo customer text).
+        const err = ((await res.json().catch(() => ({}))) as { error?: { code?: string; type?: string } }).error;
+        const code = String(err?.code ?? err?.type ?? 'unknown').slice(0, 60);
+        console.warn(`groq: HTTP ${res.status} ${code}`);
+        // JSON mode returns 400 json_validate_failed when the model's JSON is broken or cut off: retryable.
+        if (code === 'json_validate_failed') throw new AiError('invalid_output', 'AI returned data in an unexpected format. Please retry.');
+        throw new AiError('unavailable', `AI provider error (${res.status}${code !== 'unknown' ? `: ${code}` : ''}).`);
+      }
       const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
       const content = data.choices?.[0]?.message?.content;
       if (!content) throw new AiError('invalid_output', 'AI returned an empty response.');
@@ -64,7 +72,11 @@ export function createGroqClient(o: GroqOpts): LlmClient {
     async json({ system, user, schema, maxTokens }) {
       // One retry on invalid output; provider errors are not retried (cost control).
       for (let attempt = 0; attempt < 2; attempt++) {
-        const text = await call(system, user, maxTokens ?? o.maxTokens);
+        let text: string;
+        try { text = await call(system, user, maxTokens ?? o.maxTokens); } catch (e) {
+          if (e instanceof AiError && e.code === 'invalid_output' && attempt === 0) continue;
+          throw e;
+        }
         try {
           const parsed = schema.safeParse(JSON.parse(text));
           if (parsed.success) return parsed.data;
