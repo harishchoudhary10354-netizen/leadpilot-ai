@@ -14,6 +14,14 @@ Done in code
 - [x] AI drafts require explicit approval before copy; nothing is sent automatically
 - [x] `.env` ignored by git
 
+Verified on live deployment (2026-12-12)
+- [x] Anonymous REST access to every table returns no rows; anonymous insert rejected by RLS; `record_ai_usage` denied to anon
+- [x] No Groq or Supabase secret key in the shipped JS bundle
+- [x] API rejects unauthenticated requests (401); CORS allows only the Vercel origin
+- [x] Frontend headers: CSP, X-Frame-Options DENY, nosniff, Referrer-Policy, HSTS
+- [x] Supabase email confirmation is on; email/password is the only sign-in method
+- [x] `npm audit --omit=dev`: 0 vulnerabilities
+
 Before launch (needs live infrastructure)
 - [ ] Run the two-user isolation test in docs/SETUP.md §5
 - [ ] Enable Supabase email confirmation and leaked-password protection; set minimum password length 8+
