@@ -118,6 +118,8 @@ export interface MetaApi {
   subscribePage(pageId: string, token: string): Promise<void>;
   getPhoneNumber(phoneNumberId: string, token: string): Promise<{ display_phone_number?: string }>;
   sendWhatsAppText(phoneNumberId: string, token: string, to: string, body: string): Promise<void>;
+  /** Best effort: subscribes this app to the WhatsApp Business Accounts the token can manage. Returns how many. */
+  subscribeWaba?(token: string): Promise<number>;
 }
 
 export function createMetaApi(graphVersion: string, fetchImpl: typeof fetch = fetch): MetaApi {
@@ -142,6 +144,17 @@ export function createMetaApi(graphVersion: string, fetchImpl: typeof fetch = fe
       await call(`${encodeURIComponent(pageId)}/subscribed_apps?subscribed_fields=leadgen`, token, { method: 'POST' });
     },
     getPhoneNumber: (id, token) => call(`${encodeURIComponent(id)}?fields=display_phone_number`, token),
+    async subscribeWaba(token) {
+      const dbg = await call<{ data?: { granular_scopes?: { scope: string; target_ids?: string[] }[] } }>(
+        `debug_token?input_token=${encodeURIComponent(token)}`, token);
+      const ids = new Set<string>();
+      for (const g of dbg.data?.granular_scopes ?? []) {
+        if (g.scope.startsWith('whatsapp_business')) for (const t of g.target_ids ?? []) if (/^\d{1,30}$/.test(t)) ids.add(t);
+      }
+      let n = 0;
+      for (const id of [...ids].slice(0, 5)) { await call(`${id}/subscribed_apps`, token, { method: 'POST' }); n++; }
+      return n;
+    },
     async sendWhatsAppText(id, token, to, body) {
       await call(`${encodeURIComponent(id)}/messages`, token, {
         method: 'POST', body: { messaging_product: 'whatsapp', to, type: 'text', text: { body, preview_url: false } },

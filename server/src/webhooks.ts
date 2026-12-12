@@ -74,10 +74,15 @@ export function mountWebhooks(app: Express, deps: IntegrationDeps | undefined, l
     const raw = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
     // Several Meta apps (e.g. one for lead ads, one for WhatsApp) can share this endpoint: comma-separated secrets.
     const secrets = deps.metaAppSecret.split(',').map((x) => x.trim()).filter(Boolean);
-    if (!secrets.some((sec) => verifyMetaSignature(raw, req.header('x-hub-signature-256'), sec))) return res.sendStatus(401);
+    if (!secrets.some((sec) => verifyMetaSignature(raw, req.header('x-hub-signature-256'), sec))) {
+      console.warn('meta webhook: signature check failed (check META_APP_SECRET)');
+      return res.sendStatus(401);
+    }
     let body: { object?: string; entry?: { id?: string; changes?: { field?: string; value?: Record<string, unknown> }[] }[] };
     try { body = JSON.parse(raw.toString('utf8')); } catch { return res.sendStatus(400); }
     res.sendStatus(200); // acknowledge fast; Meta retries otherwise
+    // Diagnostic only: object type and field names, never payload contents.
+    console.log('meta webhook:', String(body.object).slice(0, 40), (body.entry ?? []).flatMap((e) => (e.changes ?? []).map((c) => String(c.field).slice(0, 40))).slice(0, 10).join(','));
 
     for (const entry of (body.entry ?? []).slice(0, 50)) {
       for (const ch of (entry.changes ?? []).slice(0, 50)) {
@@ -112,7 +117,7 @@ async function handleWhatsApp(deps: IntegrationDeps, llm: LlmClient, value: Reco
   const phoneNumberId = String(v.metadata?.phone_number_id ?? '');
   if (!v.messages?.length || !/^\d{1,30}$/.test(phoneNumberId)) return; // status updates etc.
   const integ = await deps.store.byExternal('whatsapp', phoneNumberId);
-  if (!integ?.enabled) return;
+  if (!integ?.enabled) { console.warn('whatsapp: message for a phone number id that is not connected'); return; }
   const repo = deps.repoForAgency(integ.agency_id);
   await deps.store.touch(integ.id);
 
@@ -177,6 +182,10 @@ export function mountIntegrationRoutes(app: Express, deps: IntegrationDeps | und
     } else {
       if (!d.metaAppSecret) throw new HttpError(503, 'meta_disabled', 'Meta is not configured on the server yet.');
       const info = await d.meta.getPhoneNumber(input.phone_number_id, input.access_token).catch(metaFail);
+      // So Meta actually delivers this number's messages to our webhook. Best effort: never blocks connecting.
+      await d.meta.subscribeWaba?.(input.access_token)
+        .then((n) => console.log(`whatsapp: subscribed app to ${n} business account(s)`))
+        .catch((e) => console.warn('whatsapp: business account subscribe failed:', (e as Error).message?.slice(0, 160)));
       row = { provider: 'whatsapp', external_id: input.phone_number_id, label: input.label || `WhatsApp ${info.display_phone_number ?? ''}`.trim(), secret_hash: null, token_enc: d.cipher.encrypt(input.access_token) };
     }
 
