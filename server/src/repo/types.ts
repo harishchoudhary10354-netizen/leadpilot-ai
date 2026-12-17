@@ -13,6 +13,8 @@ export interface Agency {
   plan: Plan;
   /** Opt-in: send the AI first reply to new WhatsApp leads without waiting for approval. */
   auto_reply_whatsapp?: boolean;
+  /** Not a column: the owner's name from their profile, used to sign drafts. */
+  sender_name?: string;
 }
 
 export interface Lead {

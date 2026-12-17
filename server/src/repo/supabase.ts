@@ -36,10 +36,19 @@ type Scope = { ownerId: string; service?: false } | { agencyId: string; service:
  */
 export function supabaseRepo(db: SupabaseClient, scope: Scope): Repo {
   let agencyCache: Agency | null = null;
+  let senderName: string | undefined;
+  // The owner's own name (from sign-up) so drafts can be signed without placeholders. Best effort.
+  const withSender = async (a: Agency): Promise<Agency> => {
+    if (senderName === undefined) {
+      const r = await db.from('profiles').select('full_name').eq('id', a.owner_id).maybeSingle();
+      senderName = String((r.data as { full_name?: string } | null)?.full_name ?? '').trim();
+    }
+    return { ...a, sender_name: senderName };
+  };
   const agency = async () => {
     if (!agencyCache) {
       const q = db.from('agencies').select('*');
-      agencyCache = check(await (scope.service ? q.eq('id', scope.agencyId) : q.eq('owner_id', scope.ownerId)).single()) as Agency;
+      agencyCache = await withSender(check(await (scope.service ? q.eq('id', scope.agencyId) : q.eq('owner_id', scope.ownerId)).single()) as Agency);
     }
     return agencyCache;
   };
@@ -48,7 +57,8 @@ export function supabaseRepo(db: SupabaseClient, scope: Scope): Repo {
   return {
     getAgency: agency,
     async updateAgency(patch) {
-      agencyCache = check(await db.from('agencies').update(patch).eq('id', await aid()).select('*').single()) as Agency;
+      const { sender_name: _s, ...cols } = patch;
+      agencyCache = await withSender(check(await db.from('agencies').update(cols).eq('id', await aid()).select('*').single()) as Agency);
       return agencyCache;
     },
     async listLeads(f) {
