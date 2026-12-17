@@ -115,7 +115,7 @@ describe('Meta webhook', () => {
     await request(a).post(`/api/messages/${mid}/approve`).set(A).expect(200);
     await request(a).post(`/api/leads/${lead.id}/whatsapp`).set(B).send({ message_id: mid }).expect(404); // other agency
     await request(a).post(`/api/leads/${lead.id}/whatsapp`).set(A).send({ message_id: mid }).expect(200);
-    expect(meta.sent).toEqual([['555000', 'wa-token-xxxxxxxxxxxxxxxxx', '15551234567', 'b']]);
+    expect(meta.sent).toEqual([['555000', 'wa-token-xxxxxxxxxxxxxxxxx', '15551234567', 'b\n\nBest regards,\nThe Test Agency team']]);
   });
 });
 
@@ -137,7 +137,7 @@ describe('instant WhatsApp reply (opt-in)', () => {
     expect(r.body.agency.auto_reply_whatsapp).toBe(true);
     await post(a, wa('15550000002', 'Hello, we want SEO for our cafe'));
     await vi.waitFor(() => expect(meta.sent).toHaveLength(1));
-    expect(meta.sent[0]).toEqual(['555000', 'wa-token-xxxxxxxxxxxxxxxxx', '15550000002', 'b']);
+    expect(meta.sent[0]).toEqual(['555000', 'wa-token-xxxxxxxxxxxxxxxxx', '15550000002', 'b\n\nBest regards,\nThe Test Agency team']);
     const lead = store.leads.find((l) => l.phone === '+15550000002')!;
     await vi.waitFor(() => expect(lead.status).toBe('contacted'));
     expect(store.tables.generated_messages.find((m) => m.lead_id === lead.id)?.approved_at).toBeTruthy();
