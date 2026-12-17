@@ -119,6 +119,47 @@ describe('Meta webhook', () => {
   });
 });
 
+describe('instant WhatsApp reply (opt-in)', () => {
+  const wa = (from: string, text: string) => JSON.stringify({ object: 'whatsapp_business_account', entry: [{ changes: [{ field: 'messages', value: {
+    metadata: { phone_number_id: '555000' }, contacts: [{ wa_id: from, profile: { name: 'Lee' } }],
+    messages: [{ from, id: 'x' + from, type: 'text', text: { body: text } }] } }] }] });
+  const post = (a: ReturnType<typeof app>, b: string) =>
+    request(a).post('/api/webhooks/meta').set('Content-Type', 'application/json').set('X-Hub-Signature-256', sign(b)).send(b).expect(200);
+
+  it('sends the AI reply to a new lead only when the agency turned it on', async () => {
+    const a = app();
+    await request(a).post('/api/integrations').set(A).send({ provider: 'whatsapp', phone_number_id: '555000', access_token: 'wa-token-xxxxxxxxxxxxxxxxx' }).expect(201);
+    await post(a, wa('15550000001', 'Hi, need Google Ads for my gym'));
+    await vi.waitFor(() => expect(store.tables.generated_messages).toHaveLength(1));
+    expect(meta.sent).toHaveLength(0); // off by default
+
+    const r = await request(a).patch('/api/agency').set(A).send({ auto_reply_whatsapp: true }).expect(200);
+    expect(r.body.agency.auto_reply_whatsapp).toBe(true);
+    await post(a, wa('15550000002', 'Hello, we want SEO for our cafe'));
+    await vi.waitFor(() => expect(meta.sent).toHaveLength(1));
+    expect(meta.sent[0]).toEqual(['555000', 'wa-token-xxxxxxxxxxxxxxxxx', '15550000002', 'b']);
+    const lead = store.leads.find((l) => l.phone === '+15550000002')!;
+    await vi.waitFor(() => expect(lead.status).toBe('contacted'));
+    expect(store.tables.generated_messages.find((m) => m.lead_id === lead.id)?.approved_at).toBeTruthy();
+    expect(store.activity.some((x) => x.action === 'whatsapp_auto_sent' && x.lead_id === lead.id)).toBe(true);
+    // Shows up in the alert bell
+    const alerts = (await request(a).get('/api/alerts').set(A)).body.alerts;
+    expect(alerts.map((x: { action: string }) => x.action)).toContain('whatsapp_auto_sent');
+    expect((await request(a).get('/api/alerts').set(B)).body.alerts).toHaveLength(0);
+  });
+
+  it('records a failed instant reply without losing the lead', async () => {
+    const a = app();
+    meta.sendWhatsAppText = async () => { throw new MetaApiError('token expired'); };
+    await request(a).post('/api/integrations').set(A).send({ provider: 'whatsapp', phone_number_id: '555000', access_token: 'wa-token-xxxxxxxxxxxxxxxxx' }).expect(201);
+    await request(a).patch('/api/agency').set(A).send({ auto_reply_whatsapp: true }).expect(200);
+    await post(a, wa('15550000003', 'Need a new website please'));
+    await vi.waitFor(() => expect(store.activity.some((x) => x.action === 'auto_reply_failed')).toBe(true));
+    expect(store.leads[0].status).toBe('new');
+    expect(store.tables.generated_messages[0].approved_at).toBeFalsy();
+  });
+});
+
 describe('integration management', () => {
   it('lists without secrets and deletes only own', async () => {
     const a = app();

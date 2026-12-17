@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
-import { api, SOURCE_LABEL, STATUSES, type Activity, type Analysis, type Lead, type Message, type Sequence } from '../lib/api';
+import { api, daysSince, followUpState, inDays, isStale, SOURCE_LABEL, STATUSES, type Activity, type Analysis, type Lead, type Message, type Sequence } from '../lib/api';
 import { useApi } from '../lib/useApi';
 import { AnalysisView } from '../components/AnalysisView';
 import { Alert, Button, Card, Field, fmtDate, fmtDateTime, Input, PageHeader, ScoreBadge, Select } from '../components/ui';
@@ -12,6 +12,32 @@ const KINDS = [
   ['initial_professional', 'Initial reply (professional)'], ['initial_friendly', 'Initial reply (friendly)'], ['follow_up', 'Follow-up email'],
   ['meeting_request', 'Meeting request'], ['clarification', 'Clarification questions'], ['re_engagement', 'Re-engagement email'],
 ] as const;
+
+/** Pick when to follow up. Shows on the Today page on that day. */
+function Reminder({ lead, busy, set }: { lead: Lead; busy: boolean; set: (iso: string | null) => void }) {
+  const [custom, setCustom] = useState('');
+  const state = followUpState(lead);
+  const presets: [string, number][] = [['Tomorrow', 1], ['In 3 days', 3], ['Next week', 7]];
+  return (
+    <Card>
+      <h2 className="mb-1 font-semibold text-navy-900">Follow-up reminder</h2>
+      {lead.next_follow_up_at ? (
+        <p className={state === 'overdue' ? 'text-sm font-medium text-red-700' : state === 'today' ? 'text-sm font-medium text-brand-700' : 'text-sm text-slate-700'}>
+          {state === 'overdue' ? 'Overdue: ' : state === 'today' ? 'Today: ' : ''}{fmtDateTime(lead.next_follow_up_at)}
+        </p>
+      ) : <p className="text-sm text-slate-500">No reminder set.</p>}
+      {isStale(lead) && <p className="mt-1 text-xs font-medium text-red-700">Going cold: no activity for {daysSince(lead.updated_at)} days.</p>}
+      <div className="mt-3 flex flex-wrap gap-2">
+        {presets.map(([l, n]) => <Button key={l} variant="secondary" className="px-3 py-1 text-xs" disabled={busy} onClick={() => set(inDays(n))}>{l}</Button>)}
+        {lead.next_follow_up_at && <Button className="px-3 py-1 text-xs" disabled={busy} onClick={() => set(null)}>Done</Button>}
+      </div>
+      <div className="mt-3 flex gap-2">
+        <Input type="datetime-local" aria-label="Custom reminder date" value={custom} onChange={(e) => setCustom(e.target.value)} />
+        <Button variant="secondary" disabled={!custom || busy} onClick={() => { set(new Date(custom).toISOString()); setCustom(''); }}>Set</Button>
+      </div>
+    </Card>
+  );
+}
 
 function CopyBox({ m, onApprove, onWhatsApp }: { m: Message; onApprove: () => void; onWhatsApp?: () => void }) {
   const [body, setBody] = useState(m.body);
@@ -144,10 +170,12 @@ export default function LeadDetail() {
             </div>
           </Card>
 
+          <Reminder lead={lead} busy={busy === 'rm'} set={(at) => act('rm', () => api(`/leads/${lead.id}`, { method: 'PATCH', body: { next_follow_up_at: at } }))()} />
+
           <Card>
             <h2 className="mb-3 font-semibold text-navy-900">Details</h2>
             <dl className="space-y-2 text-sm">
-              {([['Source', SOURCE_LABEL[lead.source] ?? lead.source], ['Phone', lead.phone], ['Service', lead.service], ['Budget', lead.budget], ['Timeline', lead.timeline], ['Website', lead.website], ['Next follow-up', lead.next_follow_up_at && fmtDate(lead.next_follow_up_at)]] as const).map(([k, v]) => (
+              {([['Source', SOURCE_LABEL[lead.source] ?? lead.source], ['Phone', lead.phone], ['Service', lead.service], ['Budget', lead.budget], ['Timeline', lead.timeline], ['Website', lead.website]] as const).map(([k, v]) => (
                 <div key={k} className="flex justify-between gap-4"><dt className="text-slate-500">{k}</dt><dd className="text-right text-slate-800">{v || '—'}</dd></div>
               ))}
             </dl>

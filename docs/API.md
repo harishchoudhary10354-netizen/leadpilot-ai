@@ -7,7 +7,7 @@ Errors: `{ "error": { "code", "message", "fields"? } }`. Body limit 32 KB.
 |---|---|---|---|
 | GET | /health | | public |
 | GET | /me | | agency, usage this month, plan limits |
-| PATCH | /agency | name, services[], min_budget, ideal_budget, currency, business_context, default_tone | plan is not editable |
+| PATCH | /agency | name, services[], min_budget, ideal_budget, currency, business_context, default_tone, auto_reply_whatsapp | plan is not editable; auto_reply_whatsapp needs the 20261217 migration (409 `migration_needed` otherwise) |
 | GET | /leads | ?q=&status=&category= | max 500, newest first |
 | POST | /leads | name*, company, email, website, service, budget, timeline, enquiry, status | |
 | GET | /leads/:id | | lead + analyses + messages + sequences + activity |
@@ -19,7 +19,9 @@ Errors: `{ "error": { "code", "message", "fields"? } }`. Body limit 32 KB.
 | POST | /messages/:id/approve | | human approval stamp |
 | POST | /leads/:id/follow-ups | tone | 3-step sequence (AI) |
 | PATCH | /follow-ups/:id | status: pending/completed/cancelled | |
-| GET | /dashboard | | counts, status distribution, recent leads, activity |
+| GET | /dashboard | | counts, status distribution, recent leads, goingCold, activity |
+| GET | /today | ?end=<ms, browser's local midnight> | overdue, dueToday, upcoming (7 days), newLeads, goingCold (no activity 3+ days) |
+| GET | /alerts | | latest 20 new-lead / WhatsApp / instant-reply events with lead names, for the notification bell |
 
 AI routes: per-user rate limit (`AI_RATE_LIMIT_PER_15MIN`), monthly plan quota (402 `quota_exceeded`), errors `ai_rate_limited` 429, `ai_invalid_output` 502, `ai_unavailable`/`ai_timeout` 503.
 

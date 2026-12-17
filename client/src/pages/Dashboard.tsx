@@ -5,7 +5,7 @@ import { useApi } from '../lib/useApi';
 import { Alert, Button, Card, fmtDate, fmtDateTime, PageHeader, ScoreBadge, StatusPill } from '../components/ui';
 
 interface Dash {
-  total: number; hot: number; warm: number; cold: number; unscored: number; pendingFollowUps: number;
+  total: number; goingCold?: number; hot: number; warm: number; cold: number; unscored: number; pendingFollowUps: number;
   statusCounts: Record<string, number>; recentLeads: Lead[]; activity: Activity[];
 }
 
@@ -15,6 +15,7 @@ export const ACTION_LABEL: Record<string, string> = {
   message_approved: 'Reply approved', follow_ups_generated: 'Follow-up plan created', settings_updated: 'Settings updated',
   lead_received: 'New lead received', whatsapp_received: 'WhatsApp message received', whatsapp_sent: 'Reply sent on WhatsApp',
   integration_added: 'Lead source connected', auto_process_failed: 'Automatic scoring failed (click Analyse to retry)', auto_analysis_skipped: 'Not scored automatically: monthly limit reached', integration_removed: 'Lead source disconnected',
+  whatsapp_auto_sent: 'Instant reply sent on WhatsApp', auto_reply_failed: 'Instant WhatsApp reply failed (check your WhatsApp connection)', reminder_set: 'Follow-up reminder set', reminder_cleared: 'Follow-up done',
 };
 
 export default function Dashboard() {
@@ -40,6 +41,14 @@ export default function Dashboard() {
               <Card key={s.label} className="p-4"><p className="text-xs font-medium uppercase tracking-wide text-slate-500">{s.label}</p><p className={`mt-1 text-3xl font-semibold ${s.tone}`}>{s.value}</p></Card>
             ))}
           </div>
+          {(d.pendingFollowUps > 0 || (d.goingCold ?? 0) > 0) && (
+            <Link to="/app/today" className="block">
+              <Alert kind="warning">
+                <strong>Today:</strong> {d.pendingFollowUps} follow-up{d.pendingFollowUps === 1 ? '' : 's'} due
+                {(d.goingCold ?? 0) > 0 && <> and {d.goingCold} lead{d.goingCold === 1 ? '' : 's'} going cold</>}. <span className="underline">Open Today's list →</span>
+              </Alert>
+            </Link>
+          )}
           {d.total === 0 && (
             <Card className="text-center">
               <p className="font-medium text-navy-900">No leads yet</p>

@@ -12,6 +12,8 @@ import LeadForm from './pages/LeadForm';
 import LeadDetail from './pages/LeadDetail';
 import Analyze from './pages/Analyze';
 import Settings from './pages/Settings';
+import Pipeline from './pages/Pipeline';
+import Today from './pages/Today';
 import Privacy from './pages/Privacy';
 
 const NotFound = () => (
@@ -36,6 +38,8 @@ createRoot(document.getElementById('root')!).render(
           <Route path="reset-password" element={<ResetPassword />} />
           <Route path="app" element={<RequireAuth><AppLayout /></RequireAuth>}>
             <Route index element={<Dashboard />} />
+            <Route path="today" element={<Today />} />
+            <Route path="pipeline" element={<Pipeline />} />
             <Route path="leads" element={<Leads />} />
             <Route path="leads/new" element={<LeadForm />} />
             <Route path="leads/:id" element={<LeadDetail />} />

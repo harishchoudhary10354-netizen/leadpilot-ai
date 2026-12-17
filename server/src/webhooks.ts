@@ -3,7 +3,7 @@ import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
 import type { Lead, Repo } from './repo/types.js';
 import type { LlmClient } from './services/groq.js';
-import { autoProcess, HttpError } from './pipeline.js';
+import { autoProcess, HttpError, type AutoSender } from './pipeline.js';
 import {
   DuplicateError, MetaApiError, newWebhookKey, parseGoogleLead, parseMetaLead, safeEqual, sha256, toPublic, verifyMetaSignature,
   type Cipher, type IncomingLead, type Integration, type IntegrationStore, type MetaApi,
@@ -23,7 +23,7 @@ export interface IntegrationDeps {
 type Source = Lead['source'];
 
 /** Create the lead once (webhooks retry), then score + draft in the background of this request. */
-async function ingest(repo: Repo, llm: LlmClient, source: Source, inc: IncomingLead) {
+async function ingest(repo: Repo, llm: LlmClient, source: Source, inc: IncomingLead, send?: AutoSender) {
   if (await repo.findLeadByRef(source, inc.ref)) return;
   let lead: Lead;
   try {
@@ -36,7 +36,7 @@ async function ingest(repo: Repo, llm: LlmClient, source: Source, inc: IncomingL
     throw e;
   }
   await repo.logActivity('lead_received', lead.id, { source });
-  await autoProcess(repo, llm, lead);
+  await autoProcess(repo, llm, lead, send);
 }
 
 const logFail = (where: string) => (e: unknown) =>
@@ -120,6 +120,10 @@ async function handleWhatsApp(deps: IntegrationDeps, llm: LlmClient, value: Reco
   if (!integ?.enabled) { console.warn('whatsapp: message for a phone number id that is not connected'); return; }
   const repo = deps.repoForAgency(integ.agency_id);
   await deps.store.touch(integ.id);
+  // Used only if the agency turned on instant WhatsApp replies (checked in autoProcess).
+  const send: AutoSender | undefined = integ.token_enc
+    ? (lead, body) => deps.meta.sendWhatsAppText(phoneNumberId, deps.cipher.decrypt(integ.token_enc!), lead.phone!.replace(/\D/g, ''), body)
+    : undefined;
 
   for (const m of v.messages.slice(0, 20)) {
     const from = String(m.from ?? '').replace(/\D/g, '').slice(0, 20);
@@ -137,7 +141,7 @@ async function handleWhatsApp(deps: IntegrationDeps, llm: LlmClient, value: Reco
     const profile = v.contacts?.find((c) => c.wa_id === m.from)?.profile?.name;
     await ingest(repo, llm, 'whatsapp', {
       ref, name: String(profile || `WhatsApp +${from}`).slice(0, 120), email: null, phone: `+${from}`, company: null, enquiry: text,
-    });
+    }, send);
   }
 }
 

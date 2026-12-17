@@ -50,7 +50,26 @@ export interface Lead {
 export interface Agency {
   id: string; name: string; services: string[]; min_budget: number | null; ideal_budget: number | null;
   currency: string; business_context: string; default_tone: 'professional' | 'friendly' | 'persuasive';
-  plan: 'free' | 'starter' | 'pro';
+  plan: 'free' | 'starter' | 'pro'; auto_reply_whatsapp?: boolean;
+}
+
+/** Matches the server: an open lead nobody touched for this many days is "going cold". */
+export const STALE_DAYS = 3;
+export const daysSince = (iso: string) => Math.floor((Date.now() - Date.parse(iso)) / 86_400_000);
+export const isClosed = (l: Lead) => l.status === 'won' || l.status === 'lost';
+export const isStale = (l: Lead) => !isClosed(l) && daysSince(l.updated_at) >= STALE_DAYS;
+/** A date `days` from now at 9:00 local time: a sensible time to call someone back. */
+export function inDays(days: number) {
+  const d = new Date(); d.setDate(d.getDate() + days); d.setHours(9, 0, 0, 0);
+  return d.toISOString();
+}
+/** 'overdue' | 'today' | null, using the browser's local day. */
+export function followUpState(l: Lead): 'overdue' | 'today' | null {
+  if (!l.next_follow_up_at || isClosed(l)) return null;
+  const due = Date.parse(l.next_follow_up_at);
+  const start = new Date(); start.setHours(0, 0, 0, 0);
+  if (due < start.getTime()) return 'overdue';
+  return due < start.getTime() + 86_400_000 ? 'today' : null;
 }
 export interface Analysis {
   id: string; score: number; category: Category; created_at: string; summary: string; model: string;

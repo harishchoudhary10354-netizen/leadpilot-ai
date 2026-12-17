@@ -42,7 +42,10 @@ export async function saveAnalysis(repo: Repo, lead: Lead, a: AnalysisResult) {
  * if the plan allows. Drafts are saved unapproved; nothing is ever sent here.
  * Failures are logged without customer data and never thrown.
  */
-export async function autoProcess(repo: Repo, llm: LlmClient, lead: Lead): Promise<void> {
+/** Sends a text to the lead on the channel it came from (WhatsApp today). */
+export type AutoSender = (lead: Lead, body: string) => Promise<void>;
+
+export async function autoProcess(repo: Repo, llm: LlmClient, lead: Lead, send?: AutoSender): Promise<void> {
   try {
     if (lead.enquiry.trim().length >= 10) {
       const q = await quota(repo, 'analysis');
@@ -64,9 +67,21 @@ export async function autoProcess(repo: Repo, llm: LlmClient, lead: Lead): Promi
     if (r.ok) {
       const opts = { kind: 'initial_professional', tone: r.agency.default_tone, length: 'short' as const };
       const msg = await generateMessage(llm, r.agency, lead, opts);
-      await repo.insert('generated_messages', { lead_id: lead.id, ...opts, ...msg });
+      const row = await repo.insert('generated_messages', { lead_id: lead.id, ...opts, ...msg });
       await repo.recordUsage('reply');
       await repo.logActivity('message_generated', lead.id, { kind: opts.kind, auto: true });
+      // Only when the agency switched on instant replies in Settings. Off by default.
+      if (send && r.agency.auto_reply_whatsapp && lead.source === 'whatsapp' && lead.phone) {
+        try {
+          await send(lead, msg.body);
+          await repo.update('generated_messages', row.id, { approved_at: new Date().toISOString() });
+          await repo.logActivity('whatsapp_auto_sent', lead.id, { message_id: row.id });
+          if (lead.status === 'new') await repo.updateLead(lead.id, { status: 'contacted' });
+        } catch (e) {
+          console.warn('auto-reply send failed:', (e as Error).message?.slice(0, 120));
+          await repo.logActivity('auto_reply_failed', lead.id, {}).catch(() => {});
+        }
+      }
     }
   } catch (e) {
     const code = String((e as { code?: string }).code ?? (e as Error).name).slice(0, 40);

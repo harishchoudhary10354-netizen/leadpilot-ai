@@ -206,3 +206,21 @@ describe('groq client', () => {
     await expect(c.json({ system: '', user: '', schema: zz.object({}) })).rejects.toMatchObject({ code: 'unavailable' });
   });
 });
+
+describe('today and reminders', () => {
+  it('shows a reminder on the Today list and clears it', async () => {
+    const a = app();
+    const id = (await request(a).post('/api/leads').set(A).send({ name: 'Rem', status: 'contacted' })).body.lead.id;
+    const end = new Date(); end.setHours(24, 0, 0, 0);
+    await request(a).patch(`/api/leads/${id}`).set(A).send({ next_follow_up_at: new Date(Date.now() - 60_000).toISOString() }).expect(200);
+    let t = (await request(a).get(`/api/today?end=${end.getTime()}`).set(A)).body;
+    expect([...t.overdue, ...t.dueToday].map((l: { id: string }) => l.id)).toContain(id);
+    expect((await request(a).get('/api/today').set(B)).body.dueToday).toHaveLength(0);
+    await request(a).patch(`/api/leads/${id}`).set(A).send({ next_follow_up_at: null }).expect(200);
+    t = (await request(a).get(`/api/today?end=${end.getTime()}`).set(A)).body;
+    expect([...t.overdue, ...t.dueToday]).toHaveLength(0);
+  });
+  it('rejects a bad end time', async () => {
+    await request(app()).get('/api/today?end=abc').set(A).expect(400);
+  });
+});

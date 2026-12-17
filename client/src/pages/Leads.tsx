@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
-import { SOURCE_LABEL, STATUSES, type Lead } from '../lib/api';
+import { daysSince, followUpState, isStale, SOURCE_LABEL, STATUSES, type Lead } from '../lib/api';
 import { useApi } from '../lib/useApi';
 import { Alert, Button, Card, fmtDate, Input, PageHeader, ScoreBadge, Select, StatusPill } from '../components/ui';
 
@@ -41,6 +41,13 @@ export default function Leads() {
                   <td className="block px-5 pt-3 sm:table-cell sm:py-3">
                     <Link to={`/app/leads/${l.id}`} className="font-medium text-navy-900 hover:text-brand-700">{l.name}</Link>
                     <p className="text-xs text-slate-500">{[l.company, l.email].filter(Boolean).join(' · ') || '—'}</p>
+                    {(isStale(l) || followUpState(l)) && (
+                      <p className="mt-0.5 text-[11px] font-medium">
+                        {followUpState(l) === 'overdue' && <span className="mr-2 text-red-700">Follow-up overdue</span>}
+                        {followUpState(l) === 'today' && <span className="mr-2 text-brand-700">Follow up today</span>}
+                        {isStale(l) && <span className="text-red-700">No activity {daysSince(l.updated_at)}d</span>}
+                      </p>
+                    )}
                   </td>
                   <td className="hidden px-5 py-3 text-slate-600 sm:table-cell">{l.service ?? '—'}</td>
                   <td className="inline-block px-5 py-2 sm:table-cell sm:py-3"><StatusPill status={l.status} /></td>

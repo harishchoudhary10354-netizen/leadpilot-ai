@@ -11,6 +11,8 @@ export interface Agency {
   business_context: string;
   default_tone: 'professional' | 'friendly' | 'persuasive';
   plan: Plan;
+  /** Opt-in: send the AI first reply to new WhatsApp leads without waiting for approval. */
+  auto_reply_whatsapp?: boolean;
 }
 
 export interface Lead {

@@ -18,7 +18,7 @@ type Store = ReturnType<typeof createMemoryStore>;
 export function memoryRepo(s: Store, userId: string, agencyId?: string): Repo {
   let a = s.agencies.find((x) => (agencyId ? x.id === agencyId : x.owner_id === userId));
   if (!a) {
-    a = { id: randomUUID(), owner_id: userId, name: 'Test Agency', services: ['SEO', 'PPC'], min_budget: 1000, ideal_budget: 5000, currency: 'USD', business_context: '', default_tone: 'professional', plan: 'starter' };
+    a = { id: randomUUID(), owner_id: userId, name: 'Test Agency', services: ['SEO', 'PPC'], min_budget: 1000, ideal_budget: 5000, currency: 'USD', business_context: '', default_tone: 'professional', plan: 'starter', auto_reply_whatsapp: false };
     s.agencies.push(a);
   }
   const agency = a;

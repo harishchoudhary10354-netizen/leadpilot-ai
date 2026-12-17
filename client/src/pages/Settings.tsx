@@ -62,8 +62,41 @@ export default function Settings() {
             <p className="mt-4 text-xs text-slate-500">Usage resets on the 1st of each month (UTC). Online upgrades are not available yet; contact us to join the paid pilot.</p>
           </Card>
         )}
+        {me && <InstantReply me={me} onSaved={(agency) => setData({ ...me, agency })} />}
         <Integrations />
       </div>
     </>
+  );
+}
+
+/** Opt-in: send the AI's first reply to new WhatsApp leads straight away. */
+function InstantReply({ me, onSaved }: { me: Me; onSaved: (a: Me['agency']) => void }) {
+  const on = Boolean(me.agency.auto_reply_whatsapp);
+  const [busy, setBusy] = useState(false); const [err, setErr] = useState('');
+  const toggle = async () => {
+    if (!on && !confirm('Turn on instant replies? New WhatsApp leads will get the AI-written first reply within about a minute, without you checking it first.')) return;
+    setBusy(true); setErr('');
+    try {
+      const { agency } = await api<{ agency: Me['agency'] }>('/agency', { method: 'PATCH', body: { auto_reply_whatsapp: !on } });
+      onSaved(agency);
+    } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+  };
+  return (
+    <Card className="lg:col-span-3">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h2 className="font-semibold text-navy-900">Instant WhatsApp reply</h2>
+          <p className="mt-1 max-w-2xl text-sm text-slate-600">
+            Leads that get an answer within minutes are far more likely to buy. When this is on, LeadPilot sends the AI's first reply
+            to every <strong>new</strong> WhatsApp lead straight away. Later messages still wait for you. Off by default.
+          </p>
+          {err && <div className="mt-2"><Alert>{err}</Alert></div>}
+        </div>
+        <button role="switch" aria-checked={on} aria-label="Instant WhatsApp reply" disabled={busy} onClick={toggle}
+          className={`relative h-7 w-12 shrink-0 rounded-full transition disabled:opacity-60 ${on ? 'bg-emerald-500' : 'bg-slate-300'}`}>
+          <span className={`absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition-all ${on ? 'left-[1.4rem]' : 'left-0.5'}`} />
+        </button>
+      </div>
+    </Card>
   );
 }

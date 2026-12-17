@@ -11,6 +11,7 @@ import { analyzeLead, generateFollowUps, generateMessage } from './services/ai.j
 import { assertQuota, HttpError, saveAnalysis } from './pipeline.js';
 import { mountIntegrationRoutes, mountWebhooks, type IntegrationDeps } from './webhooks.js';
 import { categorize, effectiveScore } from './services/scoring.js';
+import { buildAlerts, buildToday, isStale } from './today.js';
 import { AgencyPatch, AnalyzeEnquiry, GenerateMessage, LeadInput, LeadPatch, LeadQuery, TONES, Uuid } from './schemas.js';
 
 export interface Deps {
@@ -119,7 +120,9 @@ export function createApp(deps: Deps) {
       await repo.logActivity('status_changed', before.id, { from: before.status, to: patch.status });
     if ('manual_score' in patch && patch.manual_score !== before.manual_score)
       await repo.logActivity('score_adjusted', before.id, { from: before.manual_score ?? before.ai_score, to: patch.manual_score, note: score_note ?? '' });
-    const other = Object.keys(patch).filter((k) => !['status', 'manual_score'].includes(k));
+    if ('next_follow_up_at' in patch && patch.next_follow_up_at !== before.next_follow_up_at)
+      await repo.logActivity(patch.next_follow_up_at ? 'reminder_set' : 'reminder_cleared', before.id, patch.next_follow_up_at ? { at: patch.next_follow_up_at } : {});
+    const other = Object.keys(patch).filter((k) => !['status', 'manual_score', 'next_follow_up_at'].includes(k));
     if (other.length) await repo.logActivity('lead_updated', before.id, { fields: other });
     res.json({ lead });
   });
@@ -216,8 +219,26 @@ export function createApp(deps: Deps) {
       pendingFollowUps: leads.filter((l) => l.next_follow_up_at && Date.parse(l.next_follow_up_at) <= now && !['won', 'lost'].includes(l.status)).length,
       statusCounts,
       recentLeads: leads.slice(0, 5),
+      goingCold: leads.filter((l) => isStale(l, Date.now())).length,
       activity,
     });
+  });
+
+  // ---------- today: reminders, new leads, leads going cold ----------
+  app.get('/api/today', async (req, res) => {
+    // The browser sends its local midnight so "today" matches the user's day, not the server's.
+    const { end } = z.object({ end: z.coerce.number().int().positive().optional() }).parse(req.query);
+    const now = Date.now();
+    const fallback = new Date(); fallback.setUTCHours(24, 0, 0, 0);
+    const endOfToday = end && Math.abs(end - now) <= 2 * 86_400_000 ? end : fallback.getTime();
+    res.json(buildToday(await r(req).repo.listLeads({}), now, endOfToday));
+  });
+
+  // ---------- alerts: new leads and messages, for the notification bell ----------
+  app.get('/api/alerts', async (req, res) => {
+    const { repo } = r(req);
+    const [activity, leads] = await Promise.all([repo.listActivity(60), repo.listLeads({})]);
+    res.json({ alerts: buildAlerts(activity, leads).slice(0, 20) });
   });
 
   app.use('/api', (_req, _res, next) => next(new HttpError(404, 'not_found', 'Route not found.')));
@@ -231,6 +252,10 @@ export function createApp(deps: Deps) {
       const status = err.code === 'rate_limited' ? 429 : err.code === 'invalid_output' ? 502 : 503;
       return res.status(status).json({ error: { code: `ai_${err.code}`, message: err.message } });
     }
+    // The database hasn't had the latest migration run yet (missing column or grant).
+    const dbCode = (err as { code?: string })?.code;
+    if (dbCode === 'PGRST204' || dbCode === '42703')
+      return res.status(409).json({ error: { code: 'migration_needed', message: 'This setting needs a quick database update. Run the latest file in supabase/migrations in the Supabase SQL editor.' } });
     if (err instanceof NotFoundError) return res.status(404).json({ error: { code: 'not_found', message: 'Not found.' } });
     const e = err as { type?: string; status?: number };
     if (e?.type === 'entity.too.large') return res.status(413).json({ error: { code: 'too_large', message: 'Request too large.' } });

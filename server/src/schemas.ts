@@ -49,6 +49,7 @@ export const AgencyPatch = z.object({
   currency: z.string().regex(/^[A-Z]{3}$/).optional(),
   business_context: z.string().trim().max(2000).optional(),
   default_tone: z.enum(TONES).optional(),
+  auto_reply_whatsapp: z.boolean().optional(),
 });
 
 export const AnalyzeEnquiry = z.object({
