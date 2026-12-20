@@ -6,7 +6,7 @@
 
 ## 2. Supabase (free tier)
 1. Create a project at https://supabase.com (you create the account).
-2. SQL Editor → paste and run each file in `supabase/migrations/` in date order (`20261211…_init.sql`, `20261212…_integrations.sql`, `20261217…_auto_reply.sql`).
+2. SQL Editor → paste and run each file in `supabase/migrations/` in date order (`20261211…_init.sql`, `20261212…_integrations.sql`, `20261217…_auto_reply.sql`, `20261220…_whatsapp_messages.sql`).
 3. Authentication → URL Configuration: Site URL `http://localhost:5173` (later your production URL). Add redirect URLs `http://localhost:5173/app` and `http://localhost:5173/reset-password` (and production equivalents).
 4. Project Settings → API: copy **Project URL** and **anon public key**. Do not copy the service-role key anywhere.
 

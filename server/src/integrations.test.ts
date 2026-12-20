@@ -4,7 +4,7 @@ import { createHmac, randomBytes } from 'node:crypto';
 import type { ZodType } from 'zod';
 import { createApp } from './app.js';
 import { createMemoryStore, memoryRepo } from './repo/memory.js';
-import { createCipher, memoryIntegrationStore, MetaApiError, type MetaApi } from './integrations.js';
+import { createCipher, memoryChatStore, memoryIntegrationStore, MetaApiError, type MetaApi } from './integrations.js';
 import type { LlmClient } from './services/groq.js';
 
 const APP_SECRET = 'test-app-secret-1234567890';
@@ -18,6 +18,7 @@ const llm: LlmClient = { model: 'fake', async json<T>({ schema }: { schema: ZodT
 
 let store: ReturnType<typeof createMemoryStore>;
 let integ: ReturnType<typeof memoryIntegrationStore>;
+let chat: ReturnType<typeof memoryChatStore>;
 let meta: MetaApi & { sent: unknown[] };
 const cipher = createCipher(randomBytes(32).toString('base64'));
 
@@ -25,7 +26,7 @@ function app() {
   return createApp({
     corsOrigins: ['http://x'], aiRateLimit: 50, llm,
     async authenticate(t) { return t === 'tok-a' ? { userId: 'a', repo: memoryRepo(store, 'a') } : t === 'tok-b' ? { userId: 'b', repo: memoryRepo(store, 'b') } : null; },
-    integrations: { store: integ, cipher, meta, metaAppSecret: `other-app-secret-0000000000,${APP_SECRET}`, metaVerifyToken: VERIFY, repoForAgency: (id) => memoryRepo(store, '', id) },
+    integrations: { store: integ, chat, cipher, meta, metaAppSecret: `other-app-secret-0000000000,${APP_SECRET}`, metaVerifyToken: VERIFY, repoForAgency: (id) => memoryRepo(store, '', id) },
   });
 }
 const A = { Authorization: 'Bearer tok-a' };
@@ -33,13 +34,13 @@ const B = { Authorization: 'Bearer tok-b' };
 const sign = (body: string) => 'sha256=' + createHmac('sha256', APP_SECRET).update(body).digest('hex');
 
 beforeEach(() => {
-  store = createMemoryStore(); integ = memoryIntegrationStore();
+  store = createMemoryStore(); integ = memoryIntegrationStore(); chat = memoryChatStore();
   meta = {
     sent: [],
     async getLead() { return { field_data: [{ name: 'full_name', values: ['Ana Ruiz'] }, { name: 'email', values: ['ana@clinic.com'] }, { name: 'what_service_do_you_need', values: ['Local SEO, budget $2k/month'] }] }; },
     async subscribePage(_p, token) { if (token.startsWith('bad')) throw new MetaApiError('Invalid OAuth access token'); },
     async getPhoneNumber() { return { display_phone_number: '+1 555 0100' }; },
-    async sendWhatsAppText(...args) { meta.sent.push(args); },
+    async sendWhatsAppText(...args) { meta.sent.push(args); return `wamid.${meta.sent.length}`; },
   };
 });
 
@@ -157,6 +158,62 @@ describe('instant WhatsApp reply (opt-in)', () => {
     await vi.waitFor(() => expect(store.activity.some((x) => x.action === 'auto_reply_failed')).toBe(true));
     expect(store.leads[0].status).toBe('new');
     expect(store.tables.generated_messages[0].approved_at).toBeFalsy();
+  });
+});
+
+describe('WhatsApp chat on the lead page', () => {
+  const wa = (from: string, id: string, text: string) => JSON.stringify({ object: 'whatsapp_business_account', entry: [{ changes: [{ field: 'messages', value: {
+    metadata: { phone_number_id: '555000' }, contacts: [{ wa_id: from, profile: { name: 'Kim' } }],
+    messages: [{ from, id, type: 'text', text: { body: text } }] } }] }] });
+  const hook = (a: ReturnType<typeof app>, b: string) =>
+    request(a).post('/api/webhooks/meta').set('Content-Type', 'application/json').set('X-Hub-Signature-256', sign(b)).send(b).expect(200);
+
+  it('keeps the whole conversation, replies from the app, and tracks delivery ticks', async () => {
+    const a = app();
+    await request(a).post('/api/integrations').set(A).send({ provider: 'whatsapp', phone_number_id: '555000', access_token: 'wa-token-xxxxxxxxxxxxxxxxx' }).expect(201);
+    await hook(a, wa('15557770001', 'wamid.in1', 'Hi, I need a website'));
+    await vi.waitFor(() => expect(store.leads).toHaveLength(1));
+    const lead = store.leads[0];
+    await hook(a, wa('15557770001', 'wamid.in2', 'Budget $2k'));
+    await hook(a, wa('15557770001', 'wamid.in2', 'Budget $2k')); // Meta retry: stored once
+    await vi.waitFor(() => expect(chat.rows).toHaveLength(2));
+    expect(lead.enquiry.match(/Budget \$2k/g)).toHaveLength(1);
+
+    await request(a).post(`/api/leads/${lead.id}/whatsapp/messages`).set(A).send({ text: 'Great, when can we talk?' }).expect(201);
+    expect(meta.sent.at(-1)).toEqual(['555000', 'wa-token-xxxxxxxxxxxxxxxxx', '15557770001', 'Great, when can we talk?']);
+    expect(lead.status).toBe('contacted');
+
+    const receipt = JSON.stringify({ object: 'whatsapp_business_account', entry: [{ changes: [{ field: 'messages', value: {
+      metadata: { phone_number_id: '555000' }, statuses: [{ id: 'wamid.1', status: 'read' }, { id: 'wamid.1', status: 'delivered' }] } }] }] });
+    await hook(a, receipt);
+    const r = (await request(a).get(`/api/leads/${lead.id}/whatsapp/messages`).set(A).expect(200)).body;
+    expect(r.messages.map((m: { direction: string; body: string }) => `${m.direction}:${m.body}`))
+      .toEqual(['in:Hi, I need a website', 'in:Budget $2k', 'out:Great, when can we talk?']);
+    expect(r.messages[2].status).toBe('read'); // never goes back to delivered
+    expect(r.windowOpen).toBe(true);
+    // Other agencies can't read or write this chat
+    await request(a).get(`/api/leads/${lead.id}/whatsapp/messages`).set(B).expect(404);
+    await request(a).post(`/api/leads/${lead.id}/whatsapp/messages`).set(B).send({ text: 'hi' }).expect(404);
+  });
+
+  it('explains common WhatsApp errors in plain English', async () => {
+    const a = app();
+    await request(a).post('/api/integrations').set(A).send({ provider: 'whatsapp', phone_number_id: '555000', access_token: 'wa-token-xxxxxxxxxxxxxxxxx' }).expect(201);
+    await hook(a, wa('15557770002', 'wamid.x', 'Hello'));
+    await vi.waitFor(() => expect(store.leads).toHaveLength(1));
+    const id = store.leads[0].id;
+    meta.sendWhatsAppText = async () => { throw new MetaApiError('Error validating access token: Session has expired on Friday'); };
+    const r = await request(a).post(`/api/leads/${id}/whatsapp/messages`).set(A).send({ text: 'hi' }).expect(400);
+    expect(r.body.error.code).toBe('wa_token_expired');
+    meta.sendWhatsAppText = async () => { throw new MetaApiError('(#131047) Re-engagement message'); };
+    expect((await request(a).post(`/api/leads/${id}/whatsapp/messages`).set(A).send({ text: 'hi' })).body.error.code).toBe('wa_window_closed');
+    expect(chat.rows.filter((m) => m.direction === 'out')).toHaveLength(0);
+  });
+
+  it('rejects chat for leads that did not come from WhatsApp', async () => {
+    const a = app();
+    const id = (await request(a).post('/api/leads').set(A).send({ name: 'Manual' })).body.lead.id;
+    await request(a).get(`/api/leads/${id}/whatsapp/messages`).set(A).expect(400);
   });
 });
 

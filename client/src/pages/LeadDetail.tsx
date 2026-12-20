@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router';
 import { api, daysSince, followUpState, inDays, isStale, SOURCE_LABEL, STATUSES, type Activity, type Analysis, type Lead, type Message, type Sequence } from '../lib/api';
 import { useApi } from '../lib/useApi';
 import { AnalysisView } from '../components/AnalysisView';
+import { WhatsAppChat } from '../components/WhatsAppChat';
 import { Alert, Button, Card, Field, fmtDate, fmtDateTime, Input, PageHeader, ScoreBadge, Select } from '../components/ui';
 import { ACTION_LABEL } from './Dashboard';
 
@@ -101,6 +102,7 @@ export default function LeadDetail() {
 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
+          {lead.source === 'whatsapp' && lead.phone && <WhatsAppChat leadId={lead.id} draft={d.messages[0]?.body} onSent={reload} />}
           <Card>
             <div className="mb-4 flex items-center justify-between">
               <h2 className="font-semibold text-navy-900">AI qualification</h2>

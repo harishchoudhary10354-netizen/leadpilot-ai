@@ -21,6 +21,8 @@ Errors: `{ "error": { "code", "message", "fields"? } }`. Body limit 32 KB.
 | PATCH | /follow-ups/:id | status: pending/completed/cancelled | |
 | GET | /dashboard | | counts, status distribution, recent leads, goingCold, activity |
 | GET | /today | ?end=<ms, browser's local midnight> | overdue, dueToday, upcoming (7 days), newLeads, goingCold (no activity 3+ days) |
+| GET | /leads/:id/whatsapp/messages | | WhatsApp conversation (in/out, delivery status), lastInboundAt, windowOpen (24-hour reply window) |
+| POST | /leads/:id/whatsapp/messages | text* (1–4096) | sends a WhatsApp reply now; errors `wa_window_closed`, `wa_not_allowed`, `wa_token_expired` |
 | GET | /alerts | | latest 20 new-lead / WhatsApp / instant-reply events with lead names, for the notification bell |
 
 AI routes: per-user rate limit (`AI_RATE_LIMIT_PER_15MIN`), monthly plan quota (402 `quota_exceeded`), errors `ai_rate_limited` 429, `ai_invalid_output` 502, `ai_unavailable`/`ai_timeout` 503.

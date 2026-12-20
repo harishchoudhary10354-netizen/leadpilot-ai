@@ -110,6 +110,60 @@ export function memoryIntegrationStore(): IntegrationStore & { rows: Integration
   };
 }
 
+// ---------- WhatsApp chat history ----------
+export interface ChatMessage {
+  id: string; agency_id: string; lead_id: string; direction: 'in' | 'out'; body: string;
+  wa_message_id: string | null; status: 'sent' | 'delivered' | 'read' | 'failed' | null; created_at: string;
+}
+export interface ChatStore {
+  /** Returns false if this WhatsApp message id was already stored (webhook retry). */
+  add(row: Pick<ChatMessage, 'agency_id' | 'lead_id' | 'direction' | 'body'> & Partial<Pick<ChatMessage, 'wa_message_id' | 'status'>>): Promise<boolean>;
+  listForLead(agencyId: string, leadId: string): Promise<ChatMessage[]>;
+  /** Delivery receipts from Meta. Never moves a status backwards (read stays read). */
+  setStatus(waMessageId: string, status: NonNullable<ChatMessage['status']>): Promise<void>;
+}
+const STATUS_RANK = { sent: 1, delivered: 2, read: 3, failed: 4 } as const;
+
+export function supabaseChatStore(db: SupabaseClient): ChatStore {
+  const t = () => db.from('whatsapp_messages');
+  return {
+    async add(row) {
+      const r = await t().insert(row);
+      if (r.error?.code === '23505') return false;
+      if (r.error) throw Object.assign(new Error(r.error.message), { code: r.error.code });
+      return true;
+    },
+    async listForLead(a, lead) {
+      const r = await t().select('*').eq('agency_id', a).eq('lead_id', lead).order('created_at', { ascending: true }).limit(500);
+      if (r.error) throw Object.assign(new Error(r.error.message), { code: r.error.code });
+      return r.data as ChatMessage[];
+    },
+    async setStatus(waId, status) {
+      const cur = await t().select('status').eq('wa_message_id', waId).maybeSingle();
+      const now = (cur.data as { status?: ChatMessage['status'] } | null)?.status;
+      if (!cur.data || (now && STATUS_RANK[now] >= STATUS_RANK[status])) return;
+      await t().update({ status }).eq('wa_message_id', waId);
+    },
+  };
+}
+
+export function memoryChatStore(): ChatStore & { rows: ChatMessage[] } {
+  const rows: ChatMessage[] = [];
+  return {
+    rows,
+    async add(row) {
+      if (row.wa_message_id && rows.some((r) => r.wa_message_id === row.wa_message_id)) return false;
+      rows.push({ id: randomUUID(), wa_message_id: null, status: null, created_at: new Date(Date.now() + rows.length).toISOString(), ...row });
+      return true;
+    },
+    async listForLead(a, lead) { return rows.filter((r) => r.agency_id === a && r.lead_id === lead); },
+    async setStatus(waId, status) {
+      const r = rows.find((x) => x.wa_message_id === waId);
+      if (r && !(r.status && STATUS_RANK[r.status] >= STATUS_RANK[status])) r.status = status;
+    },
+  };
+}
+
 // ---------- Meta Graph API ----------
 export class MetaApiError extends Error {}
 
@@ -117,7 +171,8 @@ export interface MetaApi {
   getLead(leadgenId: string, token: string): Promise<{ field_data: { name: string; values: string[] }[]; created_time?: string }>;
   subscribePage(pageId: string, token: string): Promise<void>;
   getPhoneNumber(phoneNumberId: string, token: string): Promise<{ display_phone_number?: string }>;
-  sendWhatsAppText(phoneNumberId: string, token: string, to: string, body: string): Promise<void>;
+  /** Returns Meta's message id (wamid...) when it gives one. */
+  sendWhatsAppText(phoneNumberId: string, token: string, to: string, body: string): Promise<string | undefined>;
   /** Best effort: subscribes this app to the WhatsApp Business Accounts the token can manage. Returns how many. */
   subscribeWaba?(token: string, wabaId?: string): Promise<number>;
 }
@@ -157,9 +212,11 @@ export function createMetaApi(graphVersion: string, fetchImpl: typeof fetch = fe
       return n;
     },
     async sendWhatsAppText(id, token, to, body) {
-      await call(`${encodeURIComponent(id)}/messages`, token, {
+      const r = await call<{ messages?: { id?: string }[] }>(`${encodeURIComponent(id)}/messages`, token, {
         method: 'POST', body: { messaging_product: 'whatsapp', to, type: 'text', text: { body, preview_url: false } },
       });
+      const wamid = r.messages?.[0]?.id;
+      return typeof wamid === 'string' ? wamid.slice(0, 200) : undefined;
     },
   };
 }

@@ -14,6 +14,7 @@ AI lead qualification for small digital marketing agencies. Paste an enquiry (or
 - **Pipeline board:** drag leads between stages (New → Contacted → Qualified → Proposal → Won/Lost). Leads nobody has touched for 3+ days get a red "going cold" marker.
 - **Today list and reminders:** set a follow-up reminder on any lead (tomorrow, in 3 days, next week or a custom time). The Today page lists overdue and due follow-ups, new leads still waiting for a reply, and leads going cold.
 - **Instant alerts:** a notification bell (and optional desktop notifications) for new leads and WhatsApp messages, checked every 30 seconds.
+- **WhatsApp chat on the lead page:** the whole conversation with each WhatsApp lead, updated every 5 seconds, with a reply box and delivered/read ticks. Replies go out through the agency's WhatsApp Business number.
 - **Instant WhatsApp reply (opt-in):** when switched on in Settings, new WhatsApp leads get the AI's first reply within about a minute. Off by default.
 - **Dashboard and history:** lead list with search, activity log, analyses and messages per lead, follow-ups due.
 
@@ -31,7 +32,7 @@ flowchart LR
 - **Backend:** Node, Express 5, TypeScript, Zod validation, Helmet, rate limiting
 - **Data:** Supabase Postgres with Row Level Security on every table
 - **AI:** Groq (OpenAI-compatible API) in JSON mode, schema-validated output
-- **Tests:** Vitest + Supertest, 47 backend tests (scoring, API, integrations, reminders, alerts)
+- **Tests:** Vitest + Supertest, 52 backend tests (scoring, API, integrations, WhatsApp chat, reminders, alerts)
 - **Hosting:** Vercel (client), Render (API)
 
 ## Engineering highlights

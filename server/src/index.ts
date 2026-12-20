@@ -2,7 +2,7 @@ import { createClient } from '@supabase/supabase-js';
 import { createApp } from './app.js';
 import { loadConfig } from './config.js';
 import { serviceClient, supabaseRepo, userClient } from './repo/supabase.js';
-import { createCipher, createMetaApi, supabaseIntegrationStore } from './integrations.js';
+import { createCipher, createMetaApi, supabaseChatStore, supabaseIntegrationStore } from './integrations.js';
 import type { IntegrationDeps } from './webhooks.js';
 import { createGroqClient } from './services/groq.js';
 
@@ -16,6 +16,7 @@ if (cfg.SUPABASE_SECRET_KEY && cfg.TOKEN_ENCRYPTION_KEY) {
   const svc = serviceClient(cfg.SUPABASE_URL, cfg.SUPABASE_SECRET_KEY);
   integrations = {
     store: supabaseIntegrationStore(svc),
+    chat: supabaseChatStore(svc),
     cipher: createCipher(cfg.TOKEN_ENCRYPTION_KEY),
     meta: createMetaApi(cfg.META_GRAPH_VERSION),
     metaAppSecret: cfg.META_APP_SECRET,

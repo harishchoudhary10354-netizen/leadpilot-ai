@@ -6,7 +6,7 @@ import type { LlmClient } from './services/groq.js';
 import { autoProcess, HttpError, type AutoSender } from './pipeline.js';
 import {
   DuplicateError, MetaApiError, newWebhookKey, parseGoogleLead, parseMetaLead, safeEqual, sha256, toPublic, verifyMetaSignature,
-  type Cipher, type IncomingLead, type Integration, type IntegrationStore, type MetaApi,
+  type ChatMessage, type ChatStore, type Cipher, type IncomingLead, type Integration, type IntegrationStore, type MetaApi,
 } from './integrations.js';
 
 export interface IntegrationDeps {
@@ -16,6 +16,8 @@ export interface IntegrationDeps {
   /** Meta app secret (signs webhooks) and the verify token you type into the Meta dashboard. Optional: Google works without them. */
   metaAppSecret?: string;
   metaVerifyToken?: string;
+  /** WhatsApp chat history. Optional: without it the lead page shows no chat. */
+  chat?: ChatStore;
   /** Repo for one agency, using the server-only Supabase client. */
   repoForAgency(agencyId: string): Repo;
 }
@@ -23,7 +25,7 @@ export interface IntegrationDeps {
 type Source = Lead['source'];
 
 /** Create the lead once (webhooks retry), then score + draft in the background of this request. */
-async function ingest(repo: Repo, llm: LlmClient, source: Source, inc: IncomingLead, send?: AutoSender) {
+async function ingest(repo: Repo, llm: LlmClient, source: Source, inc: IncomingLead, send?: AutoSender, onCreated?: (lead: Lead) => Promise<void>) {
   if (await repo.findLeadByRef(source, inc.ref)) return;
   let lead: Lead;
   try {
@@ -36,6 +38,7 @@ async function ingest(repo: Repo, llm: LlmClient, source: Source, inc: IncomingL
     throw e;
   }
   await repo.logActivity('lead_received', lead.id, { source });
+  if (onCreated) await onCreated(lead);
   await autoProcess(repo, llm, lead, send);
 }
 
@@ -110,19 +113,38 @@ interface WaValue {
   metadata?: { phone_number_id?: string };
   contacts?: { wa_id?: string; profile?: { name?: string } }[];
   messages?: { from?: string; id?: string; type?: string; text?: { body?: string } }[];
+  statuses?: { id?: string; status?: string }[];
+}
+
+const WA_STATUSES = ['sent', 'delivered', 'read', 'failed'] as const;
+const waId = (v: unknown) => (typeof v === 'string' && v.length <= 200 ? v : null);
+
+/** Saves an outgoing message in the chat history. Never throws: sending already worked. */
+async function saveOut(deps: IntegrationDeps, agencyId: string, leadId: string, body: string, wamid: string | undefined) {
+  await deps.chat?.add({ agency_id: agencyId, lead_id: leadId, direction: 'out', body: body.slice(0, 4096), wa_message_id: wamid ?? null, status: 'sent' })
+    .catch(logFail('chat save'));
 }
 
 async function handleWhatsApp(deps: IntegrationDeps, llm: LlmClient, value: Record<string, unknown>) {
   const v = value as WaValue;
+  // Delivery receipts (sent / delivered / read) for messages we sent.
+  for (const st of (v.statuses ?? []).slice(0, 50)) {
+    const id = waId(st.id), status = WA_STATUSES.find((x) => x === st.status);
+    if (id && status) await deps.chat?.setStatus(id, status).catch(logFail('chat status'));
+  }
   const phoneNumberId = String(v.metadata?.phone_number_id ?? '');
-  if (!v.messages?.length || !/^\d{1,30}$/.test(phoneNumberId)) return; // status updates etc.
+  if (!v.messages?.length || !/^\d{1,30}$/.test(phoneNumberId)) return;
   const integ = await deps.store.byExternal('whatsapp', phoneNumberId);
   if (!integ?.enabled) { console.warn('whatsapp: message for a phone number id that is not connected'); return; }
   const repo = deps.repoForAgency(integ.agency_id);
   await deps.store.touch(integ.id);
+  const token = integ.token_enc ? deps.cipher.decrypt(integ.token_enc) : null;
   // Used only if the agency turned on instant WhatsApp replies (checked in autoProcess).
-  const send: AutoSender | undefined = integ.token_enc
-    ? (lead, body) => deps.meta.sendWhatsAppText(phoneNumberId, deps.cipher.decrypt(integ.token_enc!), lead.phone!.replace(/\D/g, ''), body)
+  const send: AutoSender | undefined = token
+    ? async (lead, body) => {
+        const wamid = await deps.meta.sendWhatsAppText(phoneNumberId, token, lead.phone!.replace(/\D/g, ''), body);
+        await saveOut(deps, integ.agency_id, lead.id, body, wamid);
+      }
     : undefined;
 
   for (const m of v.messages.slice(0, 20)) {
@@ -132,6 +154,10 @@ async function handleWhatsApp(deps: IntegrationDeps, llm: LlmClient, value: Reco
     const ref = `wa:${from}`;
     const existing = await repo.findLeadByRef('whatsapp', ref);
     if (existing) {
+      // Meta retries webhooks: skip a message we already stored.
+      const isNew = await deps.chat?.add({ agency_id: integ.agency_id, lead_id: existing.id, direction: 'in', body: text, wa_message_id: waId(m.id) })
+        .catch((e) => { logFail('chat save')(e); return true; });
+      if (isNew === false) continue;
       // One lead per WhatsApp number: append new messages, keep the newest 8,000 chars.
       const enquiry = `${existing.enquiry}\n\n[WhatsApp] ${text}`.slice(-8000);
       await repo.updateLead(existing.id, { enquiry });
@@ -139,9 +165,12 @@ async function handleWhatsApp(deps: IntegrationDeps, llm: LlmClient, value: Reco
       continue;
     }
     const profile = v.contacts?.find((c) => c.wa_id === m.from)?.profile?.name;
+    // Store the first message before scoring, so it appears above any instant reply.
     await ingest(repo, llm, 'whatsapp', {
       ref, name: String(profile || `WhatsApp +${from}`).slice(0, 120), email: null, phone: `+${from}`, company: null, enquiry: text,
-    }, send);
+    }, send, async (created) => {
+      await deps.chat?.add({ agency_id: integ.agency_id, lead_id: created.id, direction: 'in', body: text, wa_message_id: waId(m.id) }).catch(logFail('chat save'));
+    });
   }
 }
 
@@ -159,7 +188,14 @@ export function mountIntegrationRoutes(app: Express, deps: IntegrationDeps | und
     return deps;
   };
   const metaFail = (e: unknown): never => {
-    if (e instanceof MetaApiError) throw new HttpError(400, 'meta_rejected', `Meta rejected the request: ${e.message}`);
+    if (e instanceof MetaApiError) {
+      const m = e.message;
+      // Plain-English versions of the WhatsApp errors people actually hit.
+      if (/131047|re-engagement|24 hours/i.test(m)) throw new HttpError(400, 'wa_window_closed', 'WhatsApp only allows replies within 24 hours of the customer\'s last message. Ask them to send you a message first.');
+      if (/131030|allowed list|not in allowed/i.test(m)) throw new HttpError(400, 'wa_not_allowed', 'This number is not on your Meta test number\'s allowed list. Add it in Meta: WhatsApp, API Setup, "To" field.');
+      if (/expired|validating access token|session has been invalidated/i.test(m)) throw new HttpError(400, 'wa_token_expired', 'Your WhatsApp access token has expired. Disconnect and reconnect WhatsApp in Settings with a new token.');
+      throw new HttpError(400, 'meta_rejected', `Meta rejected the request: ${m}`);
+    }
     throw e;
   };
 
@@ -212,24 +248,60 @@ export function mountIntegrationRoutes(app: Express, deps: IntegrationDeps | und
     res.status(204).end();
   });
 
-  // Send an APPROVED draft to a WhatsApp lead. Human-triggered only.
-  app.post('/api/leads/:id/whatsapp', async (req, res) => {
+  /** The lead, if it is this agency's and came from WhatsApp, plus the agency's WhatsApp connection. */
+  const waLead = async (req: Request) => {
     const d = need();
     const repo = repoOf(req);
     if (!z.uuid().safeParse(req.params.id).success) throw new HttpError(400, 'invalid_id', 'Invalid id.');
-    const { message_id } = z.object({ message_id: z.uuid() }).parse(req.body);
     const lead = await repo.getLead(String(req.params.id));
     if (!lead) throw new HttpError(404, 'not_found', 'Lead not found.');
     if (lead.source !== 'whatsapp' || !lead.phone) throw new HttpError(400, 'not_whatsapp', 'This lead did not come from WhatsApp.');
+    const agency = await repo.getAgency();
+    return { d, repo, lead, agency };
+  };
+
+  /** Human-triggered send: delivers on WhatsApp, saves it in the chat, marks a new lead as contacted. */
+  const sendToLead = async (req: Request, body: string, details: Record<string, unknown>) => {
+    const { d, repo, lead, agency } = await waLead(req);
+    const integ = (await d.store.listForAgency(agency.id)).find((i) => i.provider === 'whatsapp' && i.enabled && i.token_enc);
+    if (!integ) throw new HttpError(400, 'no_whatsapp', 'Connect WhatsApp in Settings first.');
+    const wamid = await d.meta.sendWhatsAppText(integ.external_id!, d.cipher.decrypt(integ.token_enc!), lead.phone!.replace(/\D/g, ''), body).catch(metaFail);
+    await saveOut(d, agency.id, lead.id, body, wamid);
+    await repo.logActivity('whatsapp_sent', lead.id, details);
+    if (lead.status === 'new') await repo.updateLead(lead.id, { status: 'contacted' });
+  };
+
+  // Send an APPROVED draft to a WhatsApp lead. Human-triggered only.
+  app.post('/api/leads/:id/whatsapp', async (req, res) => {
+    const { repo, lead } = await waLead(req);
+    const { message_id } = z.object({ message_id: z.uuid() }).parse(req.body);
     const msg = (await repo.listFor('generated_messages', lead.id)).find((m) => m.id === message_id);
     if (!msg) throw new HttpError(404, 'not_found', 'Draft not found.');
     if (!msg.approved_at) throw new HttpError(400, 'not_approved', 'Approve the draft before sending it.');
-    const agency = await repo.getAgency();
-    const integ = (await d.store.listForAgency(agency.id)).find((i) => i.provider === 'whatsapp' && i.enabled && i.token_enc);
-    if (!integ) throw new HttpError(400, 'no_whatsapp', 'Connect WhatsApp in Settings first.');
-    await d.meta.sendWhatsAppText(integ.external_id!, d.cipher.decrypt(integ.token_enc!), lead.phone.replace(/\D/g, ''), String(msg.body)).catch(metaFail);
-    await repo.logActivity('whatsapp_sent', lead.id, { message_id });
-    if (lead.status === 'new') await repo.updateLead(lead.id, { status: 'contacted' });
+    await sendToLead(req, String(msg.body), { message_id });
     res.json({ ok: true });
+  });
+
+  // ---------- WhatsApp chat on the lead page ----------
+  app.get('/api/leads/:id/whatsapp/messages', async (req, res) => {
+    const { d, lead, agency } = await waLead(req);
+    if (!d.chat) throw new HttpError(503, 'chat_disabled', 'WhatsApp chat is not configured on the server yet.');
+    let messages: Pick<ChatMessage, 'id' | 'direction' | 'body' | 'status' | 'created_at'>[] = (await d.chat.listForLead(agency.id, lead.id))
+      .map(({ id, direction, body, status, created_at }) => ({ id, direction, body, status, created_at }));
+    // Leads from before chat history existed: show their messages from the saved enquiry text.
+    if (!messages.length && lead.enquiry) {
+      messages = lead.enquiry.split(/\n\n\[WhatsApp\] /).filter(Boolean)
+        .map((body, i) => ({ id: `earlier-${i}`, direction: 'in' as const, body, status: null, created_at: lead.created_at }));
+    }
+    const lastIn = [...messages].reverse().find((m) => m.direction === 'in')?.created_at ?? null;
+    // WhatsApp only allows free-form replies within 24 hours of the customer's last message.
+    const windowOpen = lastIn != null && Date.now() - Date.parse(lastIn) < 24 * 3_600_000;
+    res.json({ messages, lastInboundAt: lastIn, windowOpen });
+  });
+
+  app.post('/api/leads/:id/whatsapp/messages', async (req, res) => {
+    const { text } = z.object({ text: z.string().trim().min(1).max(4096) }).parse(req.body);
+    await sendToLead(req, text, { chat: true });
+    res.status(201).json({ ok: true });
   });
 }
